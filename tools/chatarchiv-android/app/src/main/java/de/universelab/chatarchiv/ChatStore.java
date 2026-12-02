@@ -222,13 +222,18 @@ final class ChatStore {
     private long savedVersionBytes;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
 
+    static File archiveRoot(Context context) {
+        File root = context.getFilesDir();
+        return context.getPackageName().endsWith(".restoreqa20") ? new File(root, "qa-archive") : root;
+    }
+
     ChatStore(Context context) throws IOException {
         this.context = context.getApplicationContext();
-        conversations = new File(context.getFilesDir(), "conversations");
+        conversations = new File(archiveRoot(context), "conversations");
         if (!conversations.isDirectory() && !conversations.mkdirs()) {
             throw new IOException("Interner Speicher konnte nicht erstellt werden");
         }
-        versions = new File(context.getFilesDir(), "conversation-versions");
+        versions = new File(archiveRoot(context), "conversation-versions");
         if (!versions.isDirectory() && !versions.mkdirs()) {
             throw new IOException("Versionsspeicher konnte nicht erstellt werden");
         }
@@ -236,7 +241,7 @@ final class ChatStore {
         if (previousVersions != null) {
             for (File saved : previousVersions) if (saved.isFile()) savedVersionBytes += saved.length();
         }
-        index = new File(context.getFilesDir(), "index.json");
+        index = new File(archiveRoot(context), "index.json");
         loadIndex();
     }
 
@@ -1125,7 +1130,7 @@ final class ChatStore {
         if (!index.isFile()) throw new IOException("Gesprächsindex fehlt – Backup nicht möglich");
         List<ArchiveBundle.Item> files = new ArrayList<>();
         files.add(new ArchiveBundle.Item("index.json", index));
-        File registerFile = new File(context.getFilesDir(), ResearchRegister.FILE_NAME);
+        File registerFile = new File(archiveRoot(context), ResearchRegister.FILE_NAME);
         if (registerFile.isFile())
             files.add(new ArchiveBundle.Item(ResearchRegister.FILE_NAME, registerFile));
         List<Entry> snapshot;
@@ -1258,7 +1263,7 @@ final class ArchiveBundle {
                     + "\nPrüfsummen: SHA-256 je Datei. Bitte das fertige ZIP über "
                     + "„Vollbackup prüfen“ unabhängig verifizieren."
                     + "\nKeine Medienanhänge enthalten, die nicht im lokalen Archiv gespeichert sind."
-                    + "\nWiederherstellen aus diesem neuen Gesamtformat ist noch nicht freigegeben.";
+                    + "\nRückspieltest mit der separaten App ChatArchiv Restore QA möglich.";
         }
     }
 
@@ -1350,6 +1355,11 @@ final class ArchiveBundle {
 
     static Report verify(InputStream input, ChatStore.Cancelled cancelled,
                          ChatStore.ExportProgress progress) throws IOException {
+        return readVerified(input, cancelled, progress, null);
+    }
+
+    static Report readVerified(InputStream input, ChatStore.Cancelled cancelled,
+                               ChatStore.ExportProgress progress, File stage) throws IOException {
         Map<String, String> actual = new HashMap<>();
         Map<String, Long> actualSizes = new HashMap<>();
         byte[] buffer = new byte[65536];
@@ -1382,13 +1392,19 @@ final class ArchiveBundle {
                     throw new IOException("Unbekannte oder doppelte Datei im Backup");
                 MessageDigest digest = newDigest();
                 long bytes = 0;
-                int n;
-                while ((n = zip.read(buffer)) != -1) {
-                    if (cancelled.isCancelled()) throw new IOException("Backup-Prüfung abgebrochen");
-                    bytes += n;
-                    if (bytes > LIMIT_FILE || bytes > LIMIT_TOTAL - total)
-                        throw new IOException("Backup-Prüfung: Größe überschritten");
-                    digest.update(buffer, 0, n);
+                try (OutputStream copy = stage == null ? null :
+                        Files.newOutputStream(new File(stage, name).toPath(),
+                                java.nio.file.StandardOpenOption.CREATE_NEW)) {
+                    int n;
+                    while ((n = zip.read(buffer)) != -1) {
+                        if (cancelled.isCancelled() || Thread.currentThread().isInterrupted())
+                            throw new IOException("Backup-Prüfung abgebrochen");
+                        bytes += n;
+                        if (bytes > LIMIT_FILE || bytes > LIMIT_TOTAL - total)
+                            throw new IOException("Backup-Prüfung: Größe überschritten");
+                        digest.update(buffer, 0, n);
+                        if (copy != null) copy.write(buffer, 0, n);
+                    }
                 }
                 zip.closeEntry();
                 total += bytes;
@@ -1416,6 +1432,7 @@ final class ArchiveBundle {
                         || actualSizes.get(name) != file.optLong("bytes", -1))
                     throw new IOException("Prüfsumme/Dateigröße falsch: " + name);
             }
+            if (stage != null) BackupRestore.validate(stage, actual, manifest);
             return new Report(count, manifest.optInt("active"), manifest.optInt("trash"),
                     manifest.optInt("historical_versions"),
                     manifest.optInt("missing_search_indexes"), total);
@@ -1507,7 +1524,11 @@ final class ResearchRegister {
     private final Map<String, Record> records = new LinkedHashMap<>();
 
     ResearchRegister(Context context) throws IOException {
-        file = new File(context.getFilesDir(), FILE_NAME);
+        this(new File(ChatStore.archiveRoot(context), FILE_NAME));
+    }
+
+    ResearchRegister(File registerFile) throws IOException {
+        file = registerFile;
         load();
     }
 

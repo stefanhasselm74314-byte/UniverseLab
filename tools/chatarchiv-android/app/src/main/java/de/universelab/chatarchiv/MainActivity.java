@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
+    private static final int RESTORE_BACKUP = 810;
     private static final int PICK_JSON = 801;
     private static final int PICK_FOLDER = 802;
     private static final int PICK_ZIP = 803;
@@ -124,6 +125,14 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (getPackageName().endsWith(".restoreqa20") && !ChatStore.archiveRoot(this).exists()) {
+            showRestoreStart("Diese Testinstallation ist leer. Wähle das Vollbackup deiner bisherigen App.");
+            return;
+        }
+        openArchive();
+    }
+
+    private void openArchive() {
         try {
             store = new ChatStore(this);
         } catch (IOException exception) {
@@ -134,6 +143,60 @@ public final class MainActivity extends Activity {
         }
         buildScreen();
         refresh();
+    }
+
+    private void showRestoreStart(String message) {
+        LinearLayout root = Ui.column(this, 16);
+        setContentView(root);
+        Ui.applySystemBarInsets(root);
+        root.addView(Ui.text(this, "Vollbackup wiederherstellen", 22, true));
+        root.addView(Ui.text(this, message, 16, false));
+        Button choose = Ui.button(this, "Vollbackup-ZIP wählen");
+        root.addView(choose);
+        choose.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/zip");
+            startActivityForResult(intent, RESTORE_BACKUP);
+        });
+    }
+
+    private void restoreBackup(Uri source) {
+        if (importing) return;
+        importing = true;
+        cancelStorageScan.set(false);
+        LinearLayout root = Ui.column(this, 16);
+        setContentView(root);
+        Ui.applySystemBarInsets(root);
+        TextView progress = Ui.text(this, "Backup wird geprüft und vorbereitet …", 16, false);
+        root.addView(progress);
+        Button cancel = Ui.button(this, "Abbrechen");
+        root.addView(cancel);
+        cancel.setOnClickListener(v -> cancelStorageScan.set(true));
+        importWorker.execute(() -> {
+            try (java.io.InputStream input = getContentResolver().openInputStream(source)) {
+                if (input == null) throw new IOException("Datei nicht lesbar");
+                ArchiveBundle.Report result = BackupRestore.install(ChatStore.archiveRoot(this), input,
+                        cancelStorageScan::get, (done, total) -> {
+                            if (done == 1 || done % 25 == 0) runOnUiThread(() ->
+                                    progress.setText(done + " Dateien gelesen …"));
+                        });
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    importing = false;
+                    importSummary = "Wiederhergestellt: " + result.active + " aktiv, "
+                            + result.trash + " im Papierkorb, " + result.versions + " Altversionen.";
+                    openArchive();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    importing = false;
+                    if (ChatStore.archiveRoot(this).isDirectory()) openArchive();
+                    else showRestoreStart("Wiederherstellung beendet: " + error.getMessage());
+                });
+            }
+        });
     }
 
     private void buildScreen() {
@@ -462,8 +525,8 @@ public final class MainActivity extends Activity {
                 .setMessage("Diese Sicherung umfasst aktive Hauptfassungen, Papierkorb, "
                         + "Altversionen, Kategorien, Suchindizes und Integritätsprüfsummen. "
                         + "Medien, die nicht im lokalen Archiv vorliegen, sind NICHT enthalten. "
-                        + "Eine Ein-Klick-Wiederherstellung aus diesem neuen Format ist noch "
-                        + "nicht freigegeben. Prüfe die fertige ZIP über „Vollbackup prüfen“. "
+                        + "Für den Rückspieltest gibt es ChatArchiv Restore QA. "
+                        + "Prüfe die fertige ZIP über „Vollbackup prüfen“. "
                         + "Bei einem Fehler kann die Zieldatei unvollständig sein. "
                         + "Wähle einen lokalen Speicherort; Cloud-Anbieter könnten hochladen.")
                 .setNegativeButton("Abbrechen", null)
@@ -1320,6 +1383,11 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == RESTORE_BACKUP) {
+            if (getPackageName().endsWith(".restoreqa20") && data.getData() != null)
+                restoreBackup(data.getData());
+            return;
+        }
         if (requestCode == SAVE_ARCHIVE) {
             if (data.getData() != null) startArchiveExport(data.getData());
             return;
