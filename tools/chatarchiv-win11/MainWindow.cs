@@ -62,7 +62,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.9.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.10.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -397,7 +397,8 @@ public sealed class MainWindow : Form
             SetStatus($"Belegprüfung · 0/{paths.Length} Dateien");
             var progress = new Progress<int>(n=>SetStatus($"Belegprüfung · {n}/{paths.Length} Dateien"));
             var results = await Task.Run(()=>SourceContribution.VerifyFiles(_store,paths,_closing.Token,progress));
-            using var dialog = new CitationBatchWindow(results);
+            using var dialog = new CitationBatchWindow(results, DateTimeOffset.Now,
+                _store is AndroidFullBackup ? "Android-Vollbackup" : "Windows-Arbeitsarchiv");
             if (dialog.ShowDialog(this)==DialogResult.OK && dialog.SelectedSource is { } source)
                 SelectSource(source.ChatId!,source.Index+1,null,expectedRole:source.Role,
                     verifiedStatus:source.Status,expectedDigest:source.Digest);

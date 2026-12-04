@@ -4,7 +4,8 @@ internal sealed class CitationBatchWindow : Form
 {
     internal SourceContribution.FileResult? SelectedSource { get; private set; }
 
-    internal CitationBatchWindow(IReadOnlyList<SourceContribution.FileResult> results)
+    internal CitationBatchWindow(IReadOnlyList<SourceContribution.FileResult> results,
+        DateTimeOffset checkedAt, string archive)
     {
         Text = "Belegprüfung";
         StartPosition = FormStartPosition.CenterParent;
@@ -42,7 +43,27 @@ internal sealed class CitationBatchWindow : Form
         }
         list.DoubleClick += (_,_) => OpenSource();
         open.Click += (_,_) => OpenSource();
-        Controls.Add(list); Controls.Add(details); Controls.Add(open); Controls.Add(summary);
+        var save = new Button { Name="Bericht", Dock=DockStyle.Bottom, Text="Prüfbericht speichern (CSV)", Height=40 };
+        bool saving = false;
+        FormClosing += (_, e) => { if (saving) e.Cancel = true; };
+        save.Click += async (_, _) => {
+            using var picker = new SaveFileDialog { Filter="CSV-Datei (*.csv)|*.csv", DefaultExt="csv",
+                FileName=$"ChatArchiv_Belegpruefung_{checkedAt:yyyyMMdd_HHmmss}.csv" };
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            saving = true;
+            Enabled = false;
+            try
+            {
+                await CitationReport.SaveAsync(picker.FileName, results, checkedAt, archive);
+                details.Text = "Prüfbericht gespeichert" + Environment.NewLine + picker.FileName;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                MessageBox.Show(this, error.Message, "Speichern fehlgeschlagen", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally { saving = false; Enabled = true; }
+        };
+        Controls.Add(list); Controls.Add(details); Controls.Add(open); Controls.Add(save); Controls.Add(summary);
         AcceptButton = open;
         Shown += (_,_) => { if (list.Items.Count>0) list.Items[0].Selected=true; };
     }

@@ -125,7 +125,8 @@ internal static class SourceContribution
             {
                 var reference = Parse(await ReadAsync(path,cancel).ConfigureAwait(false));
                 if (!chats.TryGetValue(reference.ChatId,out var chat))
-                    results.Add(new(path,"Die Chat-ID fehlt im geöffneten Archiv."));
+                    results.Add(new(path,"Die Chat-ID fehlt im geöffneten Archiv.",
+                        ChatId:reference.ChatId, Role:reference.Role, Digest:reference.Digest));
                 else
                 {
                     if (lastId != chat.Id)

@@ -196,6 +196,32 @@ internal static class SmokeTests
         Assert(results.Select(r=>r.Path).SequenceEqual(paths),"one result for each selected file in order");
         Assert(results.Select(r=>r.Index).SequenceEqual(new[]{-1,0,-1,-1,1}),"mixed batch and continued checking");
         Assert(results[1].ChatId==chat.Id && results[1].Digest==SourceContribution.TextHash(messages[0].Body),"linked source identity");
+        string report = Path.Combine(root,"Prüfbericht.csv");
+        var stamp = new DateTimeOffset(2026,12,4,14,30,0,TimeSpan.FromHours(1));
+        string archive = store is AndroidFullBackup ? "Android-Vollbackup" : "Windows-Arbeitsarchiv";
+        string diagnostic = "Meldung; mit \"Zitat\"\r\nund Umlaut ä";
+        var special = new SourceContribution.FileResult(Path.Combine(root,"=Probe;.txt"),diagnostic);
+        await CitationReport.SaveAsync(report,[..results,special],stamp,archive);
+        byte[] raw = await File.ReadAllBytesAsync(report);
+        Assert(raw.Take(3).SequenceEqual(new byte[]{0xef,0xbb,0xbf}),"report UTF-8 BOM");
+        using var parser = new Microsoft.VisualBasic.FileIO.TextFieldParser(report);
+        parser.SetDelimiters(";");
+        parser.TrimWhiteSpace = false;
+        Assert(parser.ReadFields()!.Length==10,"report columns");
+        foreach (var row in results)
+        {
+            var fields = parser.ReadFields()!;
+            Assert(fields.Length==10 && fields[0]=="2026-12-04 14:30:00 +01:00" && fields[1]==archive
+                && fields[2]==Path.GetFileName(row.Path) && fields[3]==row.Path
+                && fields[4]==(row.Index>=0 ? "Bestätigt" : "Unbestätigt") && fields[5]==row.Status
+                && fields[6]==(row.ChatId??"") && fields[7]==(row.Index>=0 ? (row.Index+1).ToString() : "")
+                && fields[8]==(row.Role=="user" ? "Nutzer" : row.Role=="assistant" ? "Assistent" : "")
+                && fields[9]==(row.Digest??""),"CSV round-trip");
+        }
+        var escaped = parser.ReadFields()!;
+        Assert(escaped[2]=="'=Probe;.txt" && escaped[5]==diagnostic && parser.EndOfData,"CSV special characters");
+        try { await CitationReport.SaveAsync(paths[1],results,stamp,archive); throw new Exception("report replaced source"); }
+        catch (IOException) { Assert(await File.ReadAllTextAsync(paths[1])==text,"source remains intact"); }
         try { await SourceContribution.VerifyFiles(store,paths,new CancellationToken(true)); throw new Exception("cancelled batch completed"); }
         catch (OperationCanceledException) { }
     }

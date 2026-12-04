@@ -85,7 +85,7 @@ internal static class Program
             {
                 var list = (ListView)dialog.Controls.Find("Belege",true).Single();
                 var open = (Button)dialog.Controls.Find("Quelle",true).Single();
-                if (list.Items.Count != 2 || open.Enabled || list.Items[0].SubItems[1].Text != "Unbestätigt") return;
+                if (!dialog.Controls.Find("Bericht",true).Single().Enabled || list.Items.Count != 2 || open.Enabled || list.Items[0].SubItems[1].Text != "Unbestätigt") return;
                 list.Items[0].Selected = false;
                 list.Items[1].Selected = true;
                 if (!open.Enabled || list.Items[1].SubItems[1].Text != "Bestätigt") return;
