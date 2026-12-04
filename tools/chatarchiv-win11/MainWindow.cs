@@ -325,13 +325,12 @@ public sealed class MainWindow : Form
 
     private void UpdateNavigation()
     {
-        _navigation.Enabled = !_busy;
         _previous.Enabled = !_wholeChat && _passageIndex > 0;
         _next.Enabled = !_wholeChat && _passageIndex + 1 < _passages.Count;
         _previous.Visible = _next.Visible = !_linkedSource;
-        _context.Enabled = !_wholeChat && _passages.Count > 0 && _currentMessages.Count > 1;
+        _context.Visible = !_wholeChat && _passages.Count > 0 && _currentMessages.Count > 1;
         _context.Text = _showContext ? "Kontext ausblenden" : "Kontext zeigen";
-        _cite.Enabled = !_wholeChat && _passages.Count > 0;
+        _cite.Visible = !_wholeChat && _passages.Count > 0;
         _toggleView.Enabled = _passages.Count > 0;
         _toggleView.Text = _wholeChat ? "Zur Fundstelle" : "Ganzer Chat";
     }
@@ -346,6 +345,7 @@ public sealed class MainWindow : Form
     private void MarkBusy(bool value)
     {
         _busy = value;
+        _navigation.Enabled = !value;
         if (!value && _closing.IsCancellationRequested) { _closing.Dispose(); _closing = new(); }
         foreach (var button in _busyButtons) button.Enabled = !value;
         _query.Enabled = !value;
@@ -415,11 +415,11 @@ public sealed class MainWindow : Form
             _searchResults = await Task.Run(() => _store.SearchAsync(_store.Snapshot(), query,
                 _closing.Token));
             _submittedQuery = query;
-            PopulateList();
         }
-        catch (OperationCanceledException) { SetStatus("Suche abgebrochen."); }
-        catch (Exception exception) { ShowError("Suche fehlgeschlagen", exception); }
+        catch (OperationCanceledException) { SetStatus("Suche abgebrochen."); return; }
+        catch (Exception exception) { ShowError("Suche fehlgeschlagen", exception); return; }
         finally { MarkBusy(false); }
+        PopulateList();
     }
 
     private void CopyChat()
