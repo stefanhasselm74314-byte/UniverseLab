@@ -78,6 +78,7 @@ internal static class SmokeTests
         string late = new string('x',2_000_010)+" Ziel";
         var lateHit = ArchiveSearch.Locate("Ziel","Andere",[new("user",late,0)]).Passages.Single();
         Assert(lateHit.Start==late.Length-4,"seek beyond whole-chat display limit");
+        TestSources();
         await TestSearchRankingAndBoundaries();
         // Simulate older/damaged index sets while keeping the original chat available.
         var indexFile = Directory.GetFiles(Path.Combine(root,"private","conversations"),"*.search").Single();
@@ -153,6 +154,23 @@ internal static class SmokeTests
             ("titel:Nullmode",false), ("TiTeL:„"+entry.Title+"“",true),
             ("interne Notiz",false), ("titel:\"\"",false), ("",true) })
             Assert((await store.SearchAsync([entry],query,default)).Any()==expected,"search form: "+query);
+    }
+
+    private static void TestSources()
+    {
+        List<VisibleMessage> messages = [new("user","🪐 Anfang",0),new("assistant","A\r\nZiel",0),new("user","Ende",0)];
+        for (int i = 0; i < messages.Count; i++)
+        {
+            string word = new[]{"Anfang","Ziel","Ende"}[i];
+            var hit = new ArchiveSearch.Passage(i,messages[i].Body.IndexOf(word,StringComparison.Ordinal),word.Length);
+            var view = SourceContribution.Render(messages,hit,true);
+            Assert(view.Text.Substring(view.Start,view.Length)==word,"correct context selection");
+            Assert(view.Text.Contains("Davor ·")== (i>0) && view.Text.Contains("Danach ·")== (i+1<messages.Count),"context bounds");
+        }
+        var single = SourceContribution.Render([messages[1]],new(0,3,4),true);
+        Assert(single.Text.Substring(single.Start,single.Length)=="Ziel" && !single.Text.Contains("Danach ·"),"single contribution");
+        string citation = SourceContribution.Citation(new ArchiveEntry { Id="id", Title="Titel" },new("user","abc",0),0,1);
+        Assert(citation.Contains("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") && citation.EndsWith("\n\nabc"),"verifiable original text");
     }
 
     private static async Task TestSearchRankingAndBoundaries()

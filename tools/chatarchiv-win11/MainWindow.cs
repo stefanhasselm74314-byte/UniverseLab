@@ -34,6 +34,11 @@ public sealed class MainWindow : Form
     private readonly Button _previous;
     private readonly Button _next;
     private readonly Button _toggleView;
+    private readonly Button _context;
+    private readonly Button _cite;
+    private readonly Action<string> _copyCitation;
+    private bool _showContext;
+    private bool _linkedSource;
 
     private sealed record ChatRow(ArchiveEntry Entry)
     {
@@ -42,13 +47,14 @@ public sealed class MainWindow : Form
 
     public MainWindow() : this(new ArchiveStore()) { }
 
-    internal MainWindow(IArchiveReader store)
+    internal MainWindow(IArchiveReader store, Action<string>? copyCitation = null)
     {
         _store = store;
+        _copyCitation = copyCitation ?? Clipboard.SetText;
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.5.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.6.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -175,7 +181,12 @@ public sealed class MainWindow : Form
             if (_wholeChat) ShowPassage(_passageIndex);
             else { ShowWholeChat(); UpdateNavigation(); }
         }, managedByBusy: false);
-        _navigation.Controls.AddRange([_previous,_next,_toggleView]);
+        _context = CreateButton("Kontext zeigen", (_,_) => {
+            _showContext = !_showContext;
+            ShowPassage(_passageIndex);
+        }, managedByBusy: false);
+        _cite = CreateButton("Beleg kopieren", (_,_) => CopySource(), managedByBusy: false);
+        _navigation.Controls.AddRange([_previous,_next,_context,_cite,_toggleView]);
         _reader.Name = "Originaltext";
         _reader.HideSelection = false;
         _reader.Dock = DockStyle.Fill;
@@ -241,6 +252,8 @@ public sealed class MainWindow : Form
     {
         _passages = [];
         _passageIndex = 0;
+        _linkedSource = false;
+        _showContext = false;
         _navigation.Visible = false;
         _reader.Clear();
         if (_list.SelectedItem is not ChatRow row) { _current = null; _currentMessages = []; _reader.Clear(); _heading.Text = "Gespräch auswählen"; _subheading.Text = ""; return; }
@@ -289,22 +302,35 @@ public sealed class MainWindow : Form
         _passageIndex = index;
         var hit = _passages[index];
         var message = _currentMessages[hit.Index];
-        _subheading.Text = $"Fundstelle {index + 1}/{_passages.Count} · Beitrag {hit.Index + 1}/{_currentMessages.Count} · {(message.Role == "user" ? "Nutzer" : "Assistent")}";
-        // RichEdit exposes LF offsets. Compute the selection against the displayed text.
-        string display = message.Body.Replace("\r\n","\n").Replace('\r','\n');
-        int offset = hit.Start;
-        for (int i = 1; i < hit.Start; i++)
-            if (message.Body[i-1] == '\r' && message.Body[i] == '\n') offset--;
-        _reader.Text = display;
-        _reader.Select(offset,hit.Length);
+        string label = _linkedSource ? "Quellbeitrag" : $"Fundstelle {index + 1}/{_passages.Count}";
+        _subheading.Text = $"{label} · Beitrag {hit.Index + 1}/{_currentMessages.Count} · {SourceContribution.Role(message)}";
+        var view = SourceContribution.Render(_currentMessages,hit,_showContext);
+        _reader.Text = view.Text;
+        _reader.Select(view.Start,view.Length);
         _reader.ScrollToCaret();
         UpdateNavigation();
+    }
+
+    private void CopySource()
+    {
+        if (_current == null || _wholeChat || _passages.Count == 0) return;
+        int n = _passages[_passageIndex].Index;
+        try
+        {
+            _copyCitation(SourceContribution.Citation(_current,_currentMessages[n],n,_currentMessages.Count));
+            SetStatus($"Beitrag {n + 1} mit Quellenangabe kopiert.");
+        }
+        catch (System.Runtime.InteropServices.ExternalException error) { ShowError("Zwischenablage nicht verfügbar",error); }
     }
 
     private void UpdateNavigation()
     {
         _previous.Enabled = !_busy && !_wholeChat && _passageIndex > 0;
         _next.Enabled = !_busy && !_wholeChat && _passageIndex + 1 < _passages.Count;
+        _previous.Visible = _next.Visible = !_linkedSource;
+        _context.Enabled = !_busy && !_wholeChat && _passages.Count > 0 && _currentMessages.Count > 1;
+        _context.Text = _showContext ? "Kontext ausblenden" : "Kontext zeigen";
+        _cite.Enabled = !_busy && !_wholeChat && _passages.Count > 0;
         _toggleView.Enabled = !_busy && _passages.Count > 0;
         _toggleView.Text = _wholeChat ? "Zur Fundstelle" : "Ganzer Chat";
     }
@@ -589,9 +615,11 @@ public sealed class MainWindow : Form
         if (quote != null && (_current?.Id != id || !quote.Matches(_currentMessages)))
         { SetStatus("Die Quellfassung hat sich geändert. Bitte die Projektübersicht erneut öffnen."); return; }
         var message = _currentMessages[number-1];
-        _reader.Text = $"Beitrag {number} von {_currentMessages.Count} · {message.Role}\n\n{message.Body}";
-        _reader.SelectionStart=0; _reader.ScrollToCaret();
-        _subheading.Text=$"Quellbeitrag {number} · {item.Id}";
+        int offset = quote == null ? 0 : message.Body.IndexOf(quote.Text,StringComparison.Ordinal);
+        _passages = [new(number-1, offset, quote?.Text.Length ?? 0)];
+        _linkedSource = true;
+        _navigation.Visible = true;
+        ShowPassage(0);
     }
 
     private void ShowError(string caption, Exception exception)

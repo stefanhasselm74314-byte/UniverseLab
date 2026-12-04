@@ -23,11 +23,12 @@ internal static class Program
                     }}]
                     """);
                 Task.Run(() => store.ImportAsync([source])).GetAwaiter().GetResult();
-                using var main=new MainWindow(store);
+                string copied = "";
+                using var main=new MainWindow(store, value => copied=value);
                 main.Show();
                 Application.DoEvents();
                 if (!main.Visible || !main.IsHandleCreated) return 1;
-                if (!CheckNavigation(main)) return 1;
+                if (!CheckNavigation(main,() => copied)) return 1;
                 var row = ProjectAtlas.Summarize(new ArchiveEntry { Id="a", Title="Hyperzeit" },
                     [new VisibleMessage("user","Korrektur: Die Zeitangabe wurde angepasst.",0)],null,default);
                 var other = ProjectAtlas.Summarize(new ArchiveEntry { Id="b", Title="Speiseplan" },
@@ -57,7 +58,7 @@ internal static class Program
         return 0;
     }
 
-    private static bool CheckNavigation(MainWindow main)
+    private static bool CheckNavigation(MainWindow main, Func<string> copied)
     {
         IEnumerable<Control> Descendants(Control c) => c.Controls.Cast<Control>()
             .SelectMany(child => Descendants(child).Prepend(child));
@@ -82,6 +83,14 @@ internal static class Program
         Submit("Zielpunkt");
         if (reader.SelectedText != "Zielpunkt") return Fail($"erste Markierung [{Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(reader.SelectedText))}]");
         if (!reader.Text.Contains("Erster Zielpunkt")) return Fail("erster Originaltext");
+        ButtonWith("Kontext zeigen").PerformClick();
+        if (!reader.Text.Contains("Erster Beitrag") || !reader.Text.Contains("Zweiter ZIELPUNKT") || reader.SelectedText != "Zielpunkt") return Fail("Kontext und Markierung");
+        ButtonWith("Beleg kopieren").PerformClick();
+        string citation = copied();
+        if (!citation.Contains("Chat-ID: ui") || !citation.Contains("Beitrag: 2 von 3") ||
+            !citation.Contains("Rolle: Assistent") || !citation.EndsWith("Prüfung\r\nErster Zielpunkt hier.",StringComparison.Ordinal) ||
+            citation.Contains("Zweiter ZIELPUNKT") || citation.Contains("Erster Beitrag")) return Fail("Belegtext");
+        ButtonWith("Kontext ausblenden").PerformClick();
         if (ButtonWith("Zurück").Enabled) return Fail("Zurück am Anfang aktiv");
         ButtonWith("Weiter").PerformClick();
         if (reader.SelectedText != "ZIELPUNKT" || ButtonWith("Weiter").Enabled) return Fail("zweiter Treffer");
