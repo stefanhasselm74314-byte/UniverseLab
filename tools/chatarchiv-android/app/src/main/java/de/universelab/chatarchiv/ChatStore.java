@@ -224,7 +224,7 @@ final class ChatStore {
 
     static File archiveRoot(Context context) {
         File root = context.getFilesDir();
-        return context.getPackageName().endsWith(".atlasqa22") ? new File(root, "qa-archive") : root;
+        return context.getPackageName().endsWith(".aicoreqa23") ? new File(root, "qa-archive") : root;
     }
 
     ChatStore(Context context) throws IOException {

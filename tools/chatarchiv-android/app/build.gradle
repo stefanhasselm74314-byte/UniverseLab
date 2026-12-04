@@ -4,14 +4,14 @@ plugins {
 
 android {
     namespace 'de.universelab.chatarchiv'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'de.universelab.chatarchiv'
         minSdk 26
         targetSdk 35
-        versionCode 38
-        versionName '0.5.22'
+        versionCode 39
+        versionName '0.5.23'
         manifestPlaceholders = [appTitle: 'UniverseLab ChatArchiv']
     }
 
@@ -19,8 +19,8 @@ android {
         // Preview APK is a separate app: never replace the user's private chat archive.
         debug {
             // Separate restore target; existing archives keep their own Android sandbox.
-            applicationIdSuffix '.atlasqa22'
-            manifestPlaceholders = [appTitle: 'ChatArchiv Projektatlas QA']
+            applicationIdSuffix '.aicoreqa23'
+            manifestPlaceholders = [appTitle: 'ChatArchiv KI-Test QA']
         }
         release {
             minifyEnabled false
@@ -34,6 +34,7 @@ android {
 }
 
 dependencies {
+    implementation 'com.google.mlkit:genai-prompt:1.0.0-beta5'
     testImplementation 'junit:junit:4.13.2'
     // The Android runtime provides org.json. JVM unit tests need its real implementation.
     testImplementation 'org.json:json:20240303'

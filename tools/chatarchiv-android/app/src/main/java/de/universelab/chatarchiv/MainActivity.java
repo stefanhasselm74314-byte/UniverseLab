@@ -125,8 +125,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        if (getPackageName().endsWith(".atlasqa22") && !ChatStore.archiveRoot(this).exists()) {
-            showRestoreStart("Für die Forschungsprüfung wähle das ChatArchiv-Vollbackup deiner bisherigen App.");
+        if (getPackageName().endsWith(".aicoreqa23") && !ChatStore.archiveRoot(this).exists()) {
+            showRestoreStart("Für den KI-Gerätetest kannst du sofort starten. Zum Öffnen des Archivs wähle dein ChatArchiv-Vollbackup.");
             return;
         }
         openArchive();
@@ -151,6 +151,9 @@ public final class MainActivity extends Activity {
         Ui.applySystemBarInsets(root);
         root.addView(Ui.text(this, "Vollbackup wiederherstellen", 22, true));
         root.addView(Ui.text(this, message, 16, false));
+        Button probe = Ui.button(this, "KI-Gerätetest");
+        root.addView(probe);
+        probe.setOnClickListener(v -> startActivity(new Intent(this, AiProbeActivity.class)));
         Button choose = Ui.button(this, "Vollbackup-ZIP wählen");
         root.addView(choose);
         choose.setOnClickListener(v -> {
@@ -346,13 +349,15 @@ public final class MainActivity extends Activity {
                 "Archiv-Gesundheitsprüfung (nur lesen)",
                 "Vollbackup mit Papierkorb, Altversionen und Register",
                 "Vollbackup mit SHA-256 prüfen",
-                "GitHub · öffentliches Projekt ansehen"
+                "GitHub · öffentliches Projekt ansehen",
+                "KI-Gerätetest"
         }, "Schließen", (dialog, which) -> {
             if (which == 0) startArchiveAudit();
             else if (which == 1) offerCompleteBackup();
             else if (which == 2) chooseBackupToVerify();
             else if (which == 3)
                 startActivity(new Intent(this, GitHubActivity.class));
+            else if (which == 4) startActivity(new Intent(this, AiProbeActivity.class));
         });
     }
 
@@ -1386,7 +1391,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == RESTORE_BACKUP) {
-            if (getPackageName().endsWith(".atlasqa22") && data.getData() != null)
+            if (getPackageName().endsWith(".aicoreqa23") && data.getData() != null)
                 restoreBackup(data.getData());
             return;
         }

@@ -33,6 +33,7 @@ on:
       - app/chatarchiv-restore-qa
       - app/chatarchiv-fullscan-qa
       - app/chatarchiv-projektatlas-qa
+      - app/chatarchiv-aicore-qa
     paths:
       - 'tools/chatarchiv-android/**'
       - '.github/workflows/chatarchiv-android-apk.yml'
@@ -58,11 +59,11 @@ jobs:
           test -d "$ANDROID_HOME/cmdline-tools"
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)
           test -n "$SDKMANAGER"
-          "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Gradle 8.9
+          "$SDKMANAGER" 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
       - name: Test parser and assemble debug APK
         working-directory: tools/chatarchiv-android
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease

@@ -14,6 +14,7 @@
         <activity android:name=".ReadingActivity" android:exported="false" />
         <activity android:name=".ResearchActivity" android:exported="false" />
         <activity android:name=".ResearchActivity$ResearchRegisterActivity" android:exported="false" />
+        <activity android:name=".AiProbeActivity" android:exported="false" />
         <activity android:name=".ProjectAtlasActivity" android:exported="false" />
         <activity android:name=".HandoffActivity" android:exported="false" />
         <activity android:name=".SelectionActivity" android:exported="false" />
