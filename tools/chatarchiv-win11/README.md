@@ -1,13 +1,14 @@
-# UniverseLab ChatArchiv – Windows 11 (v0.1.0)
+# UniverseLab ChatArchiv für Windows x64 · 0.2.0
 
-Eigenständige Windows-11-Desktopanwendung als **erster funktionsfähiger Port** der Android-App 0.5.9.
-Die APK selbst ist Android-spezifisch und kann unter Windows nicht nativ verwendet werden.
+Das ZIP in einen Ordner entpacken und UniverseLab.ChatArchiv.Win11.exe öffnen. Die EXE enthält die .NET-Laufzeit. Der getestete Build ist für Windows x64 bestimmt.
 
-## Installation (Windows 11 x64)
+## Android-Vollbackup am PC lesen
 
-1. Das von GitHub Actions gebaute Artefakt `UniverseLab-ChatArchiv-Win11-v0.1.0` herunterladen und entpacken.
-2. `UniverseLab.ChatArchiv.Win11.exe` doppelt anklicken. Sie ist eine selbstenthaltende .NET-8-Windows-Anwendung; keine separate .NET-Installation nötig.
-3. Über **JSON / ZIP importieren** den offiziellen ChatGPT-Export oder ein von der Android-App erstelltes ZIP auswählen. Für die gezielte lokale Suche kann auch **Ordner durchsuchen** genutzt werden.
+Auf dem Smartphone unter **Werkzeuge → Vollbackup mit Papierkorb, Altversionen und Register** eine Sicherung erstellen. Die ZIP-Datei auf den PC kopieren. In der Windows-App **Android-Vollbackup öffnen** wählen und die gepackte Datei auswählen. Die App prüft die SHA-256-Werte und Bestandszahlen. Sie öffnet das Backup in einem eigenen Lesefenster. Das lokale Arbeitsarchiv ist im Hauptfenster erreichbar.
+
+Die Kategorien umfassen aktive Chats und einen eigenen Papierkorbfilter. **Forschungsregister** zeigt übernommene Notizen und Stufen mit Sprung zur Quelle. **Altversionen** zeigt historische Fassungen des ausgewählten Chats. Den **Forschungsnavigator** auf UniverseLab oder alle aktiven Chats einstellen. Die Vollprüfung berücksichtigt den ganzen sichtbaren aktiven Gesprächspfad und verwendet die lokalen Windows-Erkennungsregeln. Die Schnellprüfung untersucht die letzten 350 Beiträge. Android und Windows können wegen unterschiedlicher Regeln verschiedene Trefferzahlen liefern. Unter Windows steht AICore nicht zur Verfügung.
+
+Für reguläre ChatGPT-Exporte **JSON / ZIP importieren** verwenden. Das Windows-Arbeitsarchiv liegt im Benutzerprofil. Sein ZIP-Export enthält aktive Hauptfassungen und Kategorien. Forschungsregister und Altversionen aus einem Android-Vollbackup lassen sich im Lesefenster prüfen. Die Original-ZIP bleibt die vollständige Sicherung.
 
 ## Implementiert
 
@@ -16,7 +17,7 @@ Die APK selbst ist Android-spezifisch und kann unter Windows nicht nativ verwend
 - Chat-ID-Dublettenprüfung, neuere Fassungen ersetzen ältere und erhalten alte Fassung separat; Kategoriezuordnung bleibt erhalten.
 - Liest den Android-Archiv-Export `chatarchiv_manifest.json` (`category_by_id`) und sichert selbst kompatible ZIPs.
 - Trennung UniverseLab / Weitere Chats, Volltextsuche, sichtbarer aktiver Gesprächspfad, Original-JSON-Erhalt und Markdown-/TXT-/HTML-/JSON-Export.
-- Konservativer Forschungsnavigator mit maximal 5 Hinweisen je Chat, bis zu 12 markierbaren Hinweisen für eine manuelle Chat-Übergabe. **[HEURISTISCH]** – keine physikalische Statusbestätigung.
+- Konservativer Forschungsnavigator mit Schnellprüfung (maximal 5 Hinweise je Chat) und Vollprüfung, bis zu 12 markierbaren Hinweisen für eine manuelle Chat-Übergabe. **[HEURISTISCH]** – keine physikalische Statusbestätigung.
 - Kein automatischer ChatGPT-Login, kein automatisches Hochladen, keine GitHub-Schreibzugriffe.
 
 ## Grenzen und Sicherheit

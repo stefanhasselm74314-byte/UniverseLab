@@ -37,7 +37,7 @@ public sealed class ImportCounts
 /// Offline archive. Does not access the Internet, the ChatGPT client, or Android app data.
 /// The original JSON mapping is kept, including alternative response branches.
 /// </summary>
-public sealed class ArchiveStore
+public sealed class ArchiveStore : IArchiveReader
 {
     private const long MaxConversationJsonBytes = 3L * 1024 * 1024 * 1024;
     private readonly string _root;
@@ -111,6 +111,7 @@ public sealed class ArchiveStore
         var previouslyKnownIds = new HashSet<string>(_entries.Keys, StringComparer.Ordinal);
         using var zip = ZipFile.OpenRead(filename);
         var candidates = zip.Entries.Where(entry => !string.IsNullOrEmpty(entry.Name) && IsConversationJson(entry.Name)).ToList();
+        if (candidates.Count == 0 && zip.GetEntry("manifest.json") != null) throw new InvalidDataException("Bitte Android-Vollbackup öffnen wählen.");
         if (candidates.Count == 0) throw new InvalidDataException("Kein conversations*.json im ZIP");
         if (candidates.Count > 100) throw new InvalidDataException("Mehr als 100 Gesprächs-JSONs im ZIP");
         long consumed = 0;
@@ -361,7 +362,7 @@ public static class VisibleConversation
         if (mapping.ValueKind != JsonValueKind.Object) return result;
         string nodeId = root.GetPropertyOrDefault("current_node").GetStringOrNull() ?? "";
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (nodeId.Length > 0 && seen.Add(nodeId) && seen.Count < 100000 &&
+        while (nodeId.Length > 0 && seen.Add(nodeId) &&
                mapping.TryGetProperty(nodeId, out var node))
         {
             var message = ParseNode(node);

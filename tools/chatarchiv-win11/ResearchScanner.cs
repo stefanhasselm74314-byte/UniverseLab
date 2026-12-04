@@ -18,8 +18,8 @@ public static class ResearchScanner
     private static readonly Regex Negation = new(@"(?i)\b(KEINE?\s+(AKTUELLEN?\s+)?(BLOCKER|WIDERSPRÜCHE?|KONFLIKTE?)|NICHT\s+BLOCKIERT|WIDERSPRUCHSFREI|BLOCKER\s*[:=]\s*(KEINE?|NEIN|0|N/A))\b", RegexOptions.Compiled);
     private static readonly Regex Placeholder = new(@"(?i)^\s*(\d+(\.\d+)*\s*)?(NOCH\s+)?OFFEN(\s*[/|\-–]\s*(SPÄTERER?\s+)?AUSBAU)?\s*[.!?:]?\s*$", RegexOptions.Compiled);
 
-    public static List<ResearchFinding> Scan(ArchiveStore store, IEnumerable<ArchiveEntry> entries,
-        Action<int, int>? progress = null, CancellationToken cancellation = default)
+    public static List<ResearchFinding> Scan(IArchiveReader store, IEnumerable<ArchiveEntry> entries,
+        Action<int, int>? progress = null, CancellationToken cancellation = default, bool full = false)
     {
         var source = entries.ToList();
         var result = new List<ResearchFinding>();
@@ -28,17 +28,19 @@ public static class ResearchScanner
             cancellation.ThrowIfCancellationRequested();
             var chat = source[chatIndex];
             List<VisibleMessage> messages;
-            try { messages = store.Messages(chat); }
-            catch (Exception) { continue; }
+            messages = store.Messages(chat);
             var chatFindings = new List<ResearchFinding>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = messages.Count - 1; i >= Math.Max(0, messages.Count - 350); i--)
+            for (int i = messages.Count - 1; i >= (full ? 0 : Math.Max(0, messages.Count - 350)); i--)
             {
                 string body = messages[i].Body;
-                if (body.Length > 120000) body = body[^120000..];
+                cancellation.ThrowIfCancellationRequested();
+                if (!full && body.Length > 120000) body = body[^120000..];
                 int perMessage = 0;
-                foreach (string line in body.Split('\n'))
+                using var lines = new StringReader(body);
+                while (lines.ReadLine() is string line)
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     string cleaned = line.Trim().TrimStart('#', '*', '|', '>', '-', ' ', '\t');
                     if (cleaned.Length < 18 || Placeholder.IsMatch(cleaned) || Negation.IsMatch(cleaned)) continue;
                     Match match;
@@ -50,17 +52,18 @@ public static class ResearchScanner
                     else if ((match = Next.Match(cleaned)).Success) { kind = "Nächster Schritt"; priority = 50; }
                     else continue;
                     string marker = match.Value;
-                    if (!seen.Add(marker + "|" + cleaned)) continue;
+                    if (!full && !seen.Add(marker + "|" + cleaned)) continue;
                     int start = Math.Max(0, match.Index - 120);
                     int length = Math.Min(cleaned.Length - start, 420);
                     string excerpt = (start > 0 ? "…" : "") + cleaned.Substring(start, length) +
                         (start + length < cleaned.Length ? "…" : "");
                     chatFindings.Add(new ResearchFinding(chat.Id, chat.Title, i + 1, messages[i].Role,
                         kind, marker, excerpt, priority));
-                    if (++perMessage == 2) break;
+                    if (!full && ++perMessage == 2) break;
                 }
             }
-            result.AddRange(chatFindings.OrderByDescending(f => f.Priority).ThenByDescending(f => f.Number).Take(5));
+            var ranked = chatFindings.OrderByDescending(f => f.Priority).ThenByDescending(f => f.Number);
+            result.AddRange(full ? ranked : ranked.Take(5));
             if (chatIndex % 5 == 0) progress?.Invoke(chatIndex + 1, source.Count);
         }
         return result.OrderByDescending(f => f.Priority).ThenBy(f => f.ChatTitle).ToList();

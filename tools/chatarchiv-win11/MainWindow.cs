@@ -12,7 +12,8 @@ public sealed class MainWindow : Form
     private static readonly Color Foreground = Color.FromArgb(230, 239, 248);
     private static readonly Color Muted = Color.FromArgb(157, 180, 204);
 
-    private readonly ArchiveStore _store = new();
+    private readonly IArchiveReader _store;
+    private CancellationTokenSource _closing = new();
     private readonly ListBox _list = new();
     private readonly RichTextBox _reader = new();
     private readonly TextBox _query = new();
@@ -31,9 +32,16 @@ public sealed class MainWindow : Form
         public override string ToString() => $"{Entry.Date}   {Entry.Title}";
     }
 
-    public MainWindow()
+    public MainWindow() : this(new ArchiveStore()) { }
+
+    internal MainWindow(IArchiveReader store)
     {
-        Text = "UniverseLab ChatArchiv – Windows 11 (0.1.0)";
+        _store = store;
+        bool backupView = store is AndroidFullBackup;
+        FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
+        FormClosed += (_, _) => _closing.Dispose();
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.2.0)";
+        if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
         Size = new Size(1280, 820);
@@ -46,7 +54,7 @@ public sealed class MainWindow : Form
         top.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
         var title = new Label
         {
-            Text = "UniverseLab  ·  ChatArchiv   |   Windows 11",
+            Text = backupView ? "ChatArchiv  ·  Android-Vollbackup" : "UniverseLab  ·  ChatArchiv für Windows",
             Font = new Font("Segoe UI Semibold", 18), ForeColor = Foreground,
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(15, 0, 0, 0)
         };
@@ -57,12 +65,16 @@ public sealed class MainWindow : Form
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, AutoScroll = true,
             WrapContents = false, Padding = new Padding(10, 3, 6, 3)
         };
-        toolbar.Controls.Add(CreateButton("JSON / ZIP importieren", async (_, _) => await ImportFiles()));
-        toolbar.Controls.Add(CreateButton("Ordner durchsuchen", async (_, _) => await ImportFolder()));
+        if (store is AndroidFullBackup snapshot)
+            toolbar.Controls.Add(CreateButton($"Forschungsregister ({snapshot.Register.Count})", (_, _) => ShowRegister(snapshot)));
+        else
+            toolbar.Controls.Add(CreateButton("Android-Vollbackup öffnen", async (_, _) => await OpenFullBackup()));
+        if (!backupView) toolbar.Controls.Add(CreateButton("JSON / ZIP importieren", async (_, _) => await ImportFiles()));
+        if (!backupView) toolbar.Controls.Add(CreateButton("Ordner durchsuchen", async (_, _) => await ImportFolder()));
         toolbar.Controls.Add(CreateButton("Volltext suchen", async (_, _) => await Search()));
         toolbar.Controls.Add(CreateButton("Forschungsnavigator", async (_, _) => await OpenNavigator()));
         toolbar.Controls.Add(CreateButton("Chat exportieren", (_, _) => ExportSelected()));
-        toolbar.Controls.Add(CreateButton("Archiv als ZIP sichern", async (_, _) => await Backup()));
+        if (!backupView) toolbar.Controls.Add(CreateButton("Archiv als ZIP sichern", async (_, _) => await Backup()));
         top.Controls.Add(toolbar, 0, 1);
 
         var footer = new Panel { Dock = DockStyle.Bottom, Height = 35, BackColor = Panel };
@@ -75,7 +87,7 @@ public sealed class MainWindow : Form
         var split = new SplitContainer
         {
             Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterWidth = 7,
-            SplitterDistance = 390, BackColor = Background, Panel1MinSize = 280, Panel2MinSize = 400
+            Size = new Size(1080, 600), SplitterDistance = 390, BackColor = Background, Panel1MinSize = 280, Panel2MinSize = 400
         };
 
         var leftTop = new TableLayoutPanel { Dock = DockStyle.Top, Height = 108, ColumnCount = 1, Padding = new Padding(8) };
@@ -98,6 +110,7 @@ public sealed class MainWindow : Form
         _category.BackColor = Panel;
         _category.ForeColor = Foreground;
         _category.Items.AddRange(["Alle Chats", "UniverseLab", "Weitere Chats"]);
+        if (backupView) _category.Items.Add("Papierkorb");
         _category.SelectedIndex = 0;
         _category.SelectedIndexChanged += (_, _) => PopulateList();
         leftTop.Controls.Add(_category, 0, 1);
@@ -118,7 +131,7 @@ public sealed class MainWindow : Form
         _list.SelectedIndexChanged += (_, _) => ShowSelected();
         split.Panel1.Controls.Add(_list);
         split.Panel1.Controls.Add(leftTop);
-        split.Panel1.Controls.Add(leftBottom);
+        if (!backupView) split.Panel1.Controls.Add(leftBottom);
 
         var info = new Panel { Dock = DockStyle.Top, Height = 87, Padding = new Padding(14, 5, 5, 5) };
         _heading.Text = "Gespräch auswählen";
@@ -139,6 +152,9 @@ public sealed class MainWindow : Form
         };
         readerBottom.Controls.Add(CreateButton("Gespräch kopieren", (_, _) => CopyChat()));
         readerBottom.Controls.Add(CreateButton("JSON-Original exportieren", (_, _) => ExportSelected(forceJson: true)));
+        if (store is AndroidFullBackup archive)
+            readerBottom.Controls.Add(CreateButton("Altversionen", (_, _) => ShowVersions(archive)));
+        readerBottom.AutoScroll = true;
         _reader.Dock = DockStyle.Fill;
         _reader.ReadOnly = true;
         _reader.BorderStyle = BorderStyle.None;
@@ -181,7 +197,7 @@ public sealed class MainWindow : Form
         string? previousId = (_list.SelectedItem as ChatRow)?.Entry.Id;
         var entries = (_searchResults ?? _store.Snapshot()).Where(entry => _category.SelectedIndex switch
         {
-            1 => entry.Category == "projekt", 2 => entry.Category == "andere", _ => true
+            1 => entry.Category == "projekt", 2 => entry.Category == "andere", 3 => AndroidFullBackup.IsTrash(entry), _ => !AndroidFullBackup.IsTrash(entry)
         }).ToList();
         _list.BeginUpdate();
         _list.Items.Clear();
@@ -190,12 +206,14 @@ public sealed class MainWindow : Form
         if (previousId != null)
             for (int i = 0; i < _list.Items.Count; i++)
                 if ((_list.Items[i] as ChatRow)?.Entry.Id == previousId) { _list.SelectedIndex = i; break; }
-        SetStatus($"{entries.Count} Chats angezeigt · {_store.Count} lokal gespeichert · vollständig offline");
+        SetStatus(_store is AndroidFullBackup backup
+            ? $"{entries.Count} Chats angezeigt · {_store.Count} einschließlich Papierkorb · {backup.Versions} Altversionen im Vollbackup"
+            : $"{entries.Count} Chats angezeigt · {_store.Count} lokal gespeichert");
     }
 
     private void ShowSelected()
     {
-        if (_list.SelectedItem is not ChatRow row) return;
+        if (_list.SelectedItem is not ChatRow row) { _current = null; _currentMessages = []; _reader.Clear(); _heading.Text = "Gespräch auswählen"; _subheading.Text = ""; return; }
         _current = row.Entry;
         try
         {
@@ -215,15 +233,17 @@ public sealed class MainWindow : Form
     private void ChangeCategory(string category)
     {
         if (_list.SelectedItem is not ChatRow row) return;
-        _store.SetCategory(row.Entry.Id, category);
+        ((ArchiveStore)_store).SetCategory(row.Entry.Id, category);
         PopulateList();
     }
 
     private void MarkBusy(bool value)
     {
         _busy = value;
+        if (!value && _closing.IsCancellationRequested) { _closing.Dispose(); _closing = new(); }
         foreach (var button in _busyButtons) button.Enabled = !value;
         _category.Enabled = !value;
+        _list.Enabled = !value;
     }
 
     private async Task ImportFiles()
@@ -264,7 +284,7 @@ public sealed class MainWindow : Form
         {
             SetStatus("Import läuft …");
             var progress = new Progress<ImportCounts>(counts => SetStatus("Import: " + counts));
-            var counts = await Task.Run(() => _store.ImportAsync(files,
+            var counts = await Task.Run(() => ((ArchiveStore)_store).ImportAsync(files,
                 value => ((IProgress<ImportCounts>)progress).Report(value)));
             _searchResults = null;
             PopulateList();
@@ -356,7 +376,7 @@ public sealed class MainWindow : Form
         try
         {
             var report = new Progress<(int, int)>(tuple => SetStatus($"ZIP-Sicherung: {tuple.Item1}/{tuple.Item2}"));
-            await Task.Run(() => _store.BackupAsync(dialog.FileName,
+            await Task.Run(() => ((ArchiveStore)_store).BackupAsync(dialog.FileName,
                 (done, total) => ((IProgress<(int, int)>)report).Report((done, total)), CancellationToken.None));
             MessageBox.Show(this, "Archiv lokal gesichert.\n\n" + dialog.FileName,
                 "ZIP-Sicherung abgeschlossen", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -365,41 +385,106 @@ public sealed class MainWindow : Form
         finally { MarkBusy(false); }
     }
 
+    private async Task OpenFullBackup()
+    {
+        using var picker = new OpenFileDialog { Filter = "Android-Vollbackup (*.zip)|*.zip", Title = "ChatArchiv-Vollbackup vom Smartphone öffnen" };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        MarkBusy(true);
+        SetStatus("Vollbackup wird gelesen und geprüft …");
+        try
+        {
+            var progress = new Progress<(int, int)>(p => SetStatus($"Prüfsummen: {p.Item1}/{p.Item2} Dateien"));
+            using var archive = await Task.Run(() => AndroidFullBackup.Open(picker.FileName, _closing.Token,
+                    (n,total) => ((IProgress<(int,int)>)progress).Report((n,total))));
+            using var window = new MainWindow(archive);
+            window.ShowDialog(this);
+        }
+        catch (OperationCanceledException) { SetStatus("Öffnen abgebrochen."); }
+        catch (Exception error) { ShowError("Vollbackup konnte nicht geöffnet werden", error); }
+        finally { MarkBusy(false); }
+    }
+
+    private void ShowVersions(AndroidFullBackup snapshot)
+    {
+        if (_current == null) { MessageBox.Show(this,"Wähle zuerst ein Gespräch."); return; }
+        var versions = snapshot.HistoricalVersions(_current);
+        if (versions.Count == 0) { MessageBox.Show(this,"Für dieses Gespräch enthält die Sicherung keine Altversion."); return; }
+        using var dialog = new Form { Text="Altversionen · " + _current.Title, Size=new Size(850,650), StartPosition=FormStartPosition.CenterParent };
+        var menu = new ComboBox { Dock=DockStyle.Top, DropDownStyle=ComboBoxStyle.DropDownList };
+        var reader = new RichTextBox { Dock=DockStyle.Fill, ReadOnly=true, DetectUrls=false };
+        foreach (var name in versions) menu.Items.Add("SHA-256  " + name.Split('-')[^1][..64]);
+        menu.SelectedIndexChanged += (_,_) => {
+            try { reader.Text = ArchiveStore.Markdown(_current,snapshot.VersionMessages(versions[menu.SelectedIndex],_current.Id)); }
+            catch (Exception ex) { reader.Text="Altversion nicht lesbar: " + ex.Message; }
+        };
+        dialog.Controls.Add(reader); dialog.Controls.Add(menu); menu.SelectedIndex=0;
+        dialog.ShowDialog(this);
+    }
+
+    private void ShowRegister(AndroidFullBackup snapshot)
+    {
+        using var dialog = new Form { Text = "Forschungsregister", Size = new Size(900,620), StartPosition=FormStartPosition.CenterParent };
+        var rows = new ListBox { Dock=DockStyle.Top, Height=230, HorizontalScrollbar=true };
+        var details = new RichTextBox { Dock=DockStyle.Fill, ReadOnly=true, DetectUrls=false };
+        var open = new Button { Dock=DockStyle.Bottom, Text="Originalbeitrag öffnen", Height=40, Enabled=false };
+        rows.SelectedIndexChanged += (_,_) => {
+            if (rows.SelectedItem is not RegisterItem row) return;
+            details.Text = row.Excerpt + Environment.NewLine + Environment.NewLine + row.Note;
+            open.Enabled = true;
+        };
+        open.Click += (_,_) => { if (rows.SelectedItem is RegisterItem row) { dialog.Close(); SelectById(row.ChatId,row.Number); } };
+        foreach (var item in snapshot.Register) rows.Items.Add(item);
+        if (rows.Items.Count > 0) rows.SelectedIndex = 0;
+        else details.Text = "In diesem Backup gibt es keine gespeicherten Registereinträge.";
+        dialog.Controls.Add(details); dialog.Controls.Add(rows); dialog.Controls.Add(open);
+        dialog.ShowDialog(this);
+    }
+
     private async Task OpenNavigator()
     {
         if (_busy) return;
-        var source = _store.Snapshot();
-        if (source.Count == 0) { MessageBox.Show(this, "Noch keine passenden Chats importiert."); return; }
-        bool allChats = MessageBox.Show(this,
-            $"Forschungsnavigator starten?\n\nJa = alle {_store.Count} Chats\nNein = nur UniverseLab-Chats\n\nAlle Hinweise sind [HEURISTISCH].",
-            "Prüfbereich", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
-        source = allChats ? _store.Snapshot() : _store.Snapshot().Where(e => e.Category == "projekt").ToList();
+        using var choose = new Form { Text="Forschungsprüfung", ClientSize=new Size(370,170), StartPosition=FormStartPosition.CenterParent, FormBorderStyle=FormBorderStyle.FixedDialog };
+        var options = new FlowLayoutPanel { Dock=DockStyle.Fill, FlowDirection=FlowDirection.TopDown, Padding=new Padding(16), WrapContents=false };
+        var mode = new ComboBox { Width=325, DropDownStyle=ComboBoxStyle.DropDownList };
+        mode.Items.AddRange(["Vollprüfung · alle sichtbaren Beiträge", "Schnellprüfung · letzte 350 Beiträge"]);
+        mode.SelectedIndex=0;
+        var scope = new ComboBox { Width=325, DropDownStyle=ComboBoxStyle.DropDownList };
+        scope.Items.AddRange(["UniverseLab", "Alle aktiven Chats"]); scope.SelectedIndex=0;
+        var start = new Button { Text="Prüfen", AutoSize=true, DialogResult=DialogResult.OK };
+        options.Controls.Add(mode); options.Controls.Add(scope); options.Controls.Add(start);
+        choose.Controls.Add(options); choose.AcceptButton=start;
+        if (choose.ShowDialog(this) != DialogResult.OK) return;
+        var source = _store.Snapshot().Where(e => !AndroidFullBackup.IsTrash(e) && (scope.SelectedIndex==1 || e.Category=="projekt")).ToList();
+        bool full = mode.SelectedIndex == 0;
         MarkBusy(true);
-        List<ResearchFinding> findings;
         try
         {
-            var report = new Progress<(int, int)>(tuple => SetStatus($"Forschungsnavigator: {tuple.Item1}/{tuple.Item2} Chats …"));
-            findings = await Task.Run(() => ResearchScanner.Scan(_store, source,
-                (done, total) => ((IProgress<(int, int)>)report).Report((done, total))));
+            var report = new Progress<(int,int)>(p => SetStatus($"Forschungsprüfung: {p.Item1}/{p.Item2} Chats"));
+            var findings = await Task.Run(() => ResearchScanner.Scan(_store,source,
+                (n,total) => ((IProgress<(int,int)>)report).Report((n,total)), _closing.Token, full));
+            SetStatus($"{source.Count} Chats geprüft · {findings.Count} heuristische Fundstellen");
+            using var browser = new FindingsWindow(findings, SelectById);
+            browser.ShowDialog(this);
         }
-        catch (Exception exception) { ShowError("Prüfung fehlgeschlagen", exception); return; }
+        catch (OperationCanceledException) { SetStatus("Prüfung abgebrochen."); }
+        catch (Exception error) { ShowError("Prüfung unvollständig",error); }
         finally { MarkBusy(false); }
-        using var browser = new FindingsWindow(findings, id => SelectById(id));
-        browser.ShowDialog(this);
     }
 
-    private void SelectById(string id)
+    private void SelectById(string id, int number)
     {
         _searchResults = null;
-        _category.SelectedIndex = 0;
+        var item = _store.Snapshot().FirstOrDefault(e => e.Id == id);
+        if (item == null) { MessageBox.Show(this,"Der Quellchat fehlt in diesem Bestand."); return; }
+        _category.SelectedIndex = AndroidFullBackup.IsTrash(item) ? 3 : 0;
         PopulateList();
-        for (int i = 0; i < _list.Items.Count; i++)
-            if ((_list.Items[i] as ChatRow)?.Entry.Id == id)
-            {
-                _list.SelectedIndex = i;
-                _list.TopIndex = Math.Max(0, i - 2);
-                return;
-            }
+        for (int i=0; i<_list.Items.Count; i++)
+            if ((_list.Items[i] as ChatRow)?.Entry.Id == id) { _list.SelectedIndex=i; break; }
+        if (number<1 || number>_currentMessages.Count) { SetStatus("Der verknüpfte Beitrag fehlt in dieser Fassung."); return; }
+        var message = _currentMessages[number-1];
+        _reader.Text = $"Beitrag {number} von {_currentMessages.Count} · {message.Role}\n\n{message.Body}";
+        _reader.SelectionStart=0; _reader.ScrollToCaret();
+        _subheading.Text=$"Quellbeitrag {number} · {item.Id}";
     }
 
     private void ShowError(string caption, Exception exception)
@@ -414,9 +499,9 @@ public sealed class FindingsWindow : Form
     private readonly ListView _list = new();
     private readonly RichTextBox _details = new();
     private readonly List<ResearchFinding> _findings;
-    private readonly Action<string> _openChat;
+    private readonly Action<string,int> _openChat;
 
-    public FindingsWindow(List<ResearchFinding> findings, Action<string> openChat)
+    public FindingsWindow(List<ResearchFinding> findings, Action<string,int> openChat)
     {
         _findings = findings;
         _openChat = openChat;
@@ -512,8 +597,9 @@ public sealed class FindingsWindow : Form
     private void OpenSelected()
     {
         if (_list.SelectedItems.Count == 0) return;
-        string id = ((ResearchFinding)_list.SelectedItems[0].Tag!).ChatId;
+        var hit = (ResearchFinding)_list.SelectedItems[0].Tag!;
+        string id = hit.ChatId; int number = hit.Number;
         Close();
-        _openChat(id);
+        _openChat(id, number);
     }
 }
