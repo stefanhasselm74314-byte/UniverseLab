@@ -69,6 +69,12 @@ internal static class SmokeTests
         Assert(corrections.Passages.All(p => p.Label!="Berichtetes Ergebnis"), "negated result");
         var results = await store.SearchAsync(store.Snapshot(), "Nullmode", CancellationToken.None);
         Assert(results.Count == 1, "full text search");
+        await TestQueryForms(store,entry);
+        await TestSearchRankingAndBoundaries();
+        // Simulate older/damaged index sets while keeping the original chat available.
+        var indexFile = Directory.GetFiles(Path.Combine(root,"private","conversations"),"*.search").Single();
+        File.Delete(indexFile);
+        await TestQueryForms(store,entry);
         var findings = ResearchScanner.Scan(store, store.Snapshot());
         Assert(findings.Count > 0, "research findings");
         Assert(ResearchScanner.Handoff(findings).Contains("[HEURISTISCH]", StringComparison.Ordinal), "handoff");
@@ -108,7 +114,7 @@ internal static class SmokeTests
             void Add(string name,string text) {using var sink=zip.CreateEntry(name).Open(); sink.Write(System.Text.Encoding.UTF8.GetBytes(text));}
             foreach(var pair in payload) Add(pair.Key,pair.Value);
             Add("manifest.json",JsonSerializer.Serialize(new {format="universelab-chatarchiv-full",version=1,
-                active=1,trash=1,historical_versions=1,missing_search_indexes=2,
+                active=1,trash=1,historical_versions=1,missing_search_indexes=payload.ContainsKey("conversations/"+stem+".search") ? 1 : 2,
                 files=payload.Select(e=>new {path=e.Key,bytes=System.Text.Encoding.UTF8.GetByteCount(e.Value),sha256=corrupt?"0":Sha(e.Value)})}));
             return path;
         }
@@ -120,11 +126,50 @@ internal static class SmokeTests
         Assert(atlas.Chats[0].Passages.All(p => p.Matches(archive.Messages(entry))),"Android source passages");
         Assert(archive.OriginalJson(entry)==raw && archive.Messages(entry).Count==2,"original main version");
         Assert(archive.SearchAsync([entry],"Nullmode",default).Result.Count==1,"search without optional index");
+        TestQueryForms(archive,entry).GetAwaiter().GetResult();
         Assert(archive.Register.Single().Number==2 && archive.Register.Single().Stage=="HPVS","Android register");
         Assert(archive.VersionMessages(archive.HistoricalVersions(entry).Single(),entry.Id).Count==2,"old version");
+        payload["conversations/"+stem+".search"] = string.Join("\n",archive.Messages(entry).Select(m=>m.Body)).ToLowerInvariant();
+        using var indexed = AndroidFullBackup.Open(Write("full-index.zip",false),default);
+        TestQueryForms(indexed,indexed.Snapshot().Single(e=>e.Id==entry.Id)).GetAwaiter().GetResult();
         try { using var bad=AndroidFullBackup.Open(Write("corrupt.zip",true),default); }
         catch(InvalidDataException) { return; }
         throw new Exception("Corrupt full backup accepted");
+    }
+
+    private static async Task TestQueryForms(IArchiveReader store, ArchiveEntry entry)
+    {
+        foreach (var (query,expected) in new (string,bool)[] {
+            ("fehlwort NULLMODE",true), ("fehlwort ODER nullmode",true), ("„Die Nullmode“",true),
+            ("\"Nullmode ist noch\"",true), ("\"Nullmode noch\"",false), ("Nullmod",false),
+            ("titel:Nullmode",false), ("TiTeL:„"+entry.Title+"“",true),
+            ("interne Notiz",false), ("titel:\"\"",false), ("",true) })
+            Assert((await store.SearchAsync([entry],query,default)).Any()==expected,"search form: "+query);
+    }
+
+    private static async Task TestSearchRankingAndBoundaries()
+    {
+        var a = new ArchiveEntry { Id="a", Title="Hyperzeit" };
+        var b = new ArchiveEntry { Id="b", Title="Überblick" };
+        var c = new ArchiveEntry { Id="c", Title="Hyperzeit" };
+        var bodies = new Dictionary<string,string> { ["a"]="Hyperzeit Hyperzeit", ["b"]="Constraints", ["c"]="Constraints" };
+        Task<List<ArchiveEntry>> Find(string query) => ArchiveSearch.Find([a,b,c],query,
+            e=>new StringReader(bodies[e.Id]),e=>throw new Exception("unexpected fallback"),default);
+        var ranked = await Find("Hyperzeit Constraints hyperzeit");
+        Assert(ranked.Select(e=>e.Id).SequenceEqual(new[]{"c","a","b"}),"rank distinct terms, stable ties");
+        foreach (int padding in new[]{16379,16380,16381,16382,16383,16384})
+        {
+            bodies["a"]=new string(' ',padding)+"Ärger Ende";
+            Assert((await Find("„ärger ende“")).Single()==a,"phrase spans read boundary or EOF");
+            bodies["a"]=new string(' ',padding)+"Ärger𐐀";
+            Assert(!(await Find("Ärger")).Any(),"supplementary letter prevents false boundary");
+        }
+        bodies["a"]="x_Nullmode Nullmode\u0301";
+        Assert(!(await Find("Nullmode")).Any(),"underscore and combining mark remain within word");
+        try {
+            await ArchiveSearch.Find([a],"Hyperzeit",e=>null,e=>[],new CancellationToken(true));
+            throw new Exception("Cancelled search accepted");
+        } catch (OperationCanceledException) { }
     }
 
     private sealed class LongChat : IArchiveReader

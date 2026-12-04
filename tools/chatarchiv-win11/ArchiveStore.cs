@@ -229,32 +229,12 @@ public sealed class ArchiveStore : IArchiveReader
         return sb.ToString();
     }
 
-    public async Task<List<ArchiveEntry>> SearchAsync(IEnumerable<ArchiveEntry> entries, string query,
-        CancellationToken cancellation)
-    {
-        query = query.Trim().ToLowerInvariant();
-        if (query.Length == 0) return entries.ToList();
-        var matches = new List<ArchiveEntry>();
-        foreach (var entry in entries)
+    public Task<List<ArchiveEntry>> SearchAsync(IEnumerable<ArchiveEntry> entries, string query,
+        CancellationToken cancellation) => ArchiveSearch.Find(entries, query, item =>
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (entry.Title.Contains(query, StringComparison.OrdinalIgnoreCase)) { matches.Add(entry); continue; }
-            string file = Path.Combine(_conversations, Sha(entry.Id) + ".search");
-            if (!File.Exists(file)) continue;
-            // Stream the search index instead of loading every chat into the UI at once.
-            using var reader = File.OpenText(file);
-            var overlap = "";
-            var buffer = new char[16384];
-            int count;
-            while ((count = await reader.ReadAsync(buffer, cancellation)) != 0)
-            {
-                var part = overlap + new string(buffer, 0, count).ToLowerInvariant();
-                if (part.Contains(query, StringComparison.Ordinal)) { matches.Add(entry); break; }
-                overlap = part[^Math.Min(part.Length, query.Length + 8)..];
-            }
-        }
-        return matches;
-    }
+            string path = Path.Combine(_conversations, Sha(item.Id) + ".search");
+            return File.Exists(path) ? File.OpenText(path) : null;
+        }, Messages, cancellation);
 
     public async Task BackupAsync(string filename, Action<int, int>? progress, CancellationToken cancellation)
     {

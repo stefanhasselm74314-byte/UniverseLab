@@ -1,4 +1,4 @@
-# UniverseLab ChatArchiv für Windows x64 · 0.3.0
+# UniverseLab ChatArchiv für Windows x64 · 0.4.0
 
 Das ZIP in einen Ordner entpacken und UniverseLab.ChatArchiv.Win11.exe öffnen. Die EXE enthält die .NET-Laufzeit. Der getestete Build ist für Windows x64 bestimmt.
 
@@ -9,6 +9,10 @@ Auf dem Smartphone unter **Werkzeuge → Vollbackup mit Papierkorb, Altversionen
 Die Kategorien umfassen aktive Chats und einen eigenen Papierkorbfilter. **Forschungsregister** zeigt übernommene Notizen und Stufen mit Sprung zur Quelle. **Altversionen** zeigt historische Fassungen des ausgewählten Chats. Den **Forschungsnavigator** auf UniverseLab oder alle aktiven Chats einstellen. Die Vollprüfung berücksichtigt den ganzen sichtbaren aktiven Gesprächspfad und verwendet die lokalen Windows-Erkennungsregeln. Die Schnellprüfung untersucht die letzten 350 Beiträge. Android und Windows können wegen unterschiedlicher Regeln verschiedene Trefferzahlen liefern. Unter Windows steht AICore nicht zur Verfügung.
 
 Für reguläre ChatGPT-Exporte **JSON / ZIP importieren** verwenden. Das Windows-Arbeitsarchiv liegt im Benutzerprofil. Sein ZIP-Export enthält aktive Hauptfassungen und Kategorien. Forschungsregister und Altversionen aus einem Android-Vollbackup lassen sich im Lesefenster prüfen. Die Original-ZIP bleibt die vollständige Sicherung.
+
+## Volltext suchen
+
+Im Suchfeld die Eingabe mit Enter bestätigen. Einzelne Wörter gelten als Alternativen. `Hyperzeit Gravitation` oder `Hyperzeit ODER Gravitation` findet Chats mit mindestens einem der beiden Wörter. `"radiale Constraints"` findet die zusammenhängende Wortfolge. Mit `titel:"UniverseLab Tagesmonitor"` wird nur der Titel durchsucht. Groß- und Kleinschreibung spielen keine Rolle. Treffer mit mehr verschiedenen erfüllten Suchbedingungen stehen vorne. Bei Gleichstand bleibt die Reihenfolge der Archivliste erhalten. Ein leeres Suchfeld mit Enter setzt die Suche zurück.
 
 ## Projektübersicht
 

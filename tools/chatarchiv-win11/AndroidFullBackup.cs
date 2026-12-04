@@ -172,14 +172,9 @@ internal sealed class AndroidFullBackup : IArchiveReader, IDisposable
         return VisibleConversation.Extract(doc.RootElement);
     }
     public Task<List<ArchiveEntry>> SearchAsync(IEnumerable<ArchiveEntry> entries, string query, CancellationToken token)
-    {
-        var hits = new List<ArchiveEntry>();
-        foreach (var item in entries)
+        => ArchiveSearch.Find(entries, query, item =>
         {
-            token.ThrowIfCancellationRequested();
-            if (item.Title.Contains(query,StringComparison.OrdinalIgnoreCase) ||
-                Messages(item).Any(m => m.Body.Contains(query,StringComparison.OrdinalIgnoreCase))) hits.Add(item);
-        }
-        return Task.FromResult(hits);
-    }
+            var index = zip.GetEntry("conversations/" + Path.ChangeExtension(item.File, "search"));
+            return index == null ? null : new StreamReader(index.Open(),Encoding.UTF8);
+        }, Messages, token);
 }

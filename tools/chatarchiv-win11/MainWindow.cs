@@ -40,7 +40,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.3.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.4.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -98,7 +98,7 @@ public sealed class MainWindow : Form
         _query.BackColor = Panel;
         _query.ForeColor = Foreground;
         _query.BorderStyle = BorderStyle.FixedSingle;
-        _query.PlaceholderText = "Suchbegriff eingeben, dann Volltext suchen …";
+        _query.PlaceholderText = "Wörter ODER · „Wortfolge“ · titel:Begriff";
         _query.KeyDown += async (_, args) =>
         {
             if (args.KeyCode == Keys.Enter) { args.SuppressKeyPress = true; await Search(); }
@@ -244,6 +244,7 @@ public sealed class MainWindow : Form
         _busy = value;
         if (!value && _closing.IsCancellationRequested) { _closing.Dispose(); _closing = new(); }
         foreach (var button in _busyButtons) button.Enabled = !value;
+        _query.Enabled = !value;
         _category.Enabled = !value;
         _list.Enabled = !value;
     }
@@ -307,9 +308,10 @@ public sealed class MainWindow : Form
         try
         {
             _searchResults = await Task.Run(() => _store.SearchAsync(_store.Snapshot(), query,
-                CancellationToken.None));
+                _closing.Token));
             PopulateList();
         }
+        catch (OperationCanceledException) { SetStatus("Suche abgebrochen."); }
         catch (Exception exception) { ShowError("Suche fehlgeschlagen", exception); }
         finally { MarkBusy(false); }
     }
