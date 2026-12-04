@@ -78,16 +78,22 @@ final class ResearchTimeline {
     /** Evidence is generated from imported visible messages, never a network source. */
     static List<StatusEvidence> collect(String chatId, String title,
             List<ConversationLogic.Message> messages) {
+        return collect(chatId, title, messages, new ResearchScan(false, () -> false));
+    }
+
+    static List<StatusEvidence> collect(String chatId, String title,
+            List<ConversationLogic.Message> messages, ResearchScan scan) {
         List<StatusEvidence> events = new ArrayList<>();
         if (messages == null) return events;
-        int lower = Math.max(0, messages.size() - 350);
-        for (int i = lower; i < messages.size() && events.size() < 150; i++) {
+        int lower = scan.first(messages.size());
+        for (int i = lower; i < messages.size() && (scan.full || events.size() < 150); i++) {
+            scan.checkpoint();
             ConversationLogic.Message message = messages.get(i);
             if (message == null || message.body == null) continue;
-            String body = message.body.length() > 120000
-                    ? message.body.substring(message.body.length() - 120000) : message.body;
-            for (String raw : body.split("\\R")) {
-                if (events.size() >= 150) break;
+            String body = scan.text(message.body);
+            for (String raw : scan.lines(body)) {
+                scan.checkpoint();
+                if (!scan.full && events.size() >= 150) break;
                 String line = raw.trim();
                 // Very long data rows are not reliable standalone status statements.
                 if (line.length() < 8 || line.length() > 1200) continue;
@@ -102,7 +108,7 @@ final class ResearchTimeline {
                     ranges.add(new int[] {matcher.start(), matcher.end()});
                 }
                 if (keys.isEmpty() || keys.size() == 12) continue;
-                for (int n = 0; n < keys.size() && events.size() < 150; n++) {
+                for (int n = 0; n < keys.size() && (scan.full || events.size() < 150); n++) {
                     int from = ranges.get(n)[1];
                     int to = n + 1 < keys.size() ? ranges.get(n + 1)[0] : line.length();
                     String clause = line.substring(from, Math.min(to, from + 180));
@@ -154,12 +160,20 @@ final class ResearchTimeline {
 
     static Map<ResearchFinder.Finding, Review> reconcile(
             List<ResearchFinder.Finding> findings, List<StatusEvidence> events) {
+        return reconcile(findings, events, () -> false);
+    }
+
+    static Map<ResearchFinder.Finding, Review> reconcile(List<ResearchFinder.Finding> findings,
+            List<StatusEvidence> events, java.util.function.BooleanSupplier stopped) {
         Map<String, List<StatusEvidence>> byId = new HashMap<>();
-        for (StatusEvidence event : events)
+        for (StatusEvidence event : events) {
+            if (stopped.getAsBoolean()) return java.util.Collections.emptyMap();
             byId.computeIfAbsent(event.identifier, ignored -> new ArrayList<>()).add(event);
+        }
 
         Map<ResearchFinder.Finding, Review> reviews = new IdentityHashMap<>();
         for (ResearchFinder.Finding finding : findings) {
+            if (stopped.getAsBoolean()) break;
             String id = oneIdentifier(finding.excerpt);
             if (id == null) {
                 reviews.put(finding, new Review("NO_ID",
@@ -172,6 +186,7 @@ final class ResearchTimeline {
             }
             StatusEvidence latest = null;
             for (StatusEvidence event : byId.getOrDefault(id, java.util.Collections.emptyList())) {
+                if (stopped.getAsBoolean()) return reviews;
                 if (!after(finding, event)) continue;
                 if (latest == null || newer(event, latest)) latest = event;
             }

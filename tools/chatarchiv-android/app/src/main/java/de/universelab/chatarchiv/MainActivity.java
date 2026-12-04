@@ -125,8 +125,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        if (getPackageName().endsWith(".restoreqa20") && !ChatStore.archiveRoot(this).exists()) {
-            showRestoreStart("Diese Testinstallation ist leer. Wähle das Vollbackup deiner bisherigen App.");
+        if (getPackageName().endsWith(".fullscanqa21") && !ChatStore.archiveRoot(this).exists()) {
+            showRestoreStart("Für die Forschungsprüfung wähle das ChatArchiv-Vollbackup deiner bisherigen App.");
             return;
         }
         openArchive();
@@ -1384,7 +1384,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == RESTORE_BACKUP) {
-            if (getPackageName().endsWith(".restoreqa20") && data.getData() != null)
+            if (getPackageName().endsWith(".fullscanqa21") && data.getData() != null)
                 restoreBackup(data.getData());
             return;
         }

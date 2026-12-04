@@ -129,21 +129,31 @@ final class ResearchFinder {
 
     static List<Finding> extract(String chatId, String chatTitle,
                                  List<ConversationLogic.Message> messages, int maxPerChat) {
+        return extract(chatId, chatTitle, messages, maxPerChat, new ResearchScan(false, () -> false));
+    }
+
+    static List<Finding> extract(String chatId, String chatTitle,
+            List<ConversationLogic.Message> messages, int maxPerChat, ResearchScan scan) {
         List<Finding> candidates = new ArrayList<>();
         if (maxPerChat <= 0 || messages == null) return candidates;
         Set<String> seen = new HashSet<>();
         // The latest 350 visible messages are the most relevant. Older claims may be superseded.
-        int lower = Math.max(0, messages.size() - 350);
+        int lower = scan.first(messages.size());
         // Collect more than we display: recent low-priority TODOs must not hide a
         // higher-priority blocker recorded a little earlier in the same chat.
-        for (int i = messages.size() - 1; i >= lower && candidates.size() < 120; i--) {
+        for (int i = messages.size() - 1; i >= lower && (scan.full || candidates.size() < 120); i--) {
+            scan.checkpoint();
             ConversationLogic.Message message = messages.get(i);
             if (message == null || message.body == null) continue;
             // Bound CPU and memory for unusually long exports; this is a screening pass.
-            String body = message.body.length() > 120000
-                    ? message.body.substring(message.body.length() - 120000) : message.body;
+            String body = scan.text(message.body);
+            scan.visited++;
+            boolean partial = body.length() != message.body.length();
             int inMessage = 0;
-            for (String rawLine : body.split("\\R")) {
+            java.util.Iterator<String> lines = scan.lines(body).iterator();
+            while (lines.hasNext()) {
+                scan.checkpoint();
+                String rawLine = lines.next();
                 String sourceLine = clean(rawLine);
                 if (sourceLine.length() < 18) continue;
                 int priority = priority(sourceLine);
@@ -152,9 +162,11 @@ final class ResearchFinder {
                 String excerpt = sourceLine.length() > 360
                         ? sourceLine.substring(0, 357) + "…" : sourceLine;
                 String displayExcerpt = evidenceWindow(sourceLine, signal);
-                String key = excerpt.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ")
-                        + " | " + signal.label.toLowerCase(Locale.ROOT);
-                if (!seen.add(key)) continue;
+                if (!scan.full) {
+                    String key = excerpt.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ")
+                            + " | " + signal.label.toLowerCase(Locale.ROOT);
+                    if (!seen.add(key)) continue;
+                }
 
                 String kind = priority >= 100 ? "Blocker" : priority >= 90 ? "Konflikt"
                         : priority >= 70 ? "Offener Punkt" : "Nächster Schritt";
@@ -164,12 +176,16 @@ final class ResearchFinder {
                 candidates.add(new Finding(chatId, chatTitle, i + 1, message.role,
                         excerpt, displayExcerpt, signal.label, kind, field, scope,
                         question(kind), verification(field), priority, message.created));
-                if (++inMessage >= 2 || candidates.size() >= 120) break;
+                if (!scan.full && (++inMessage >= 2 || candidates.size() >= 120)) {
+                    partial |= lines.hasNext();
+                    break;
+                }
             }
+            if (partial) scan.partial++;
         }
         candidates.sort(Comparator.comparingInt((Finding f) -> f.priority).reversed()
                 .thenComparing(Comparator.comparingInt((Finding f) -> f.messageNumber).reversed()));
-        return candidates.size() > maxPerChat
+        return !scan.full && candidates.size() > maxPerChat
                 ? new ArrayList<>(candidates.subList(0, maxPerChat)) : candidates;
     }
 

@@ -11,6 +11,69 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public final class ResearchFinderTest {
+    private static ResearchScan full() { return new ResearchScan(true, () -> false); }
+
+    @Test public void fullScanIncludesFirstOf351MessagesAndKeepsSourceIndex() {
+        List<ConversationLogic.Message> messages = new java.util.ArrayList<>();
+        messages.add(new ConversationLogic.Message("user", "[OFFEN] Frühe Frage zur Nullmode."));
+        messages.addAll(Collections.nCopies(350, new ConversationLogic.Message("assistant", "Gelesen.")));
+        ResearchScan quick = new ResearchScan(false, () -> false);
+        assertTrue(ResearchFinder.extract("chat", "HZT", messages, 5, quick).isEmpty());
+        assertEquals(350, quick.visited);
+        ResearchScan scan = full();
+        List<ResearchFinder.Finding> all = ResearchFinder.extract("chat", "HZT", messages, 5, scan);
+        assertEquals(351, scan.visited);
+        assertEquals(0, scan.partial);
+        assertEquals(1, all.size());
+        assertEquals(1, all.get(0).messageNumber);
+    }
+
+    @Test public void fullScanIncludesLongPrefixAndAllMatchingLines() {
+        StringBuilder text = new StringBuilder("[OFFEN] Erste Frage zur Geometrie.\n");
+        for (int i = 0; i < 25000; i++) text.append("Text.\n");
+        for (int i = 0; i < 125; i++) text.append("[OFFEN] Berechnung prüfen ").append(i).append("\n");
+        List<ConversationLogic.Message> messages = Collections.singletonList(
+                new ConversationLogic.Message("user", text.toString()));
+        List<ResearchFinder.Finding> all = ResearchFinder.extract("chat", "Test", messages, 5, full());
+        assertEquals(126, all.size());
+        assertTrue(all.get(0).excerpt.contains("Erste Frage"));
+    }
+
+    @Test public void fullScanKeepsIndependentSourcesForRepeatedStatements() {
+        ConversationLogic.Message m = new ConversationLogic.Message("user", "[OFFEN] Normierung prüfen.");
+        List<ConversationLogic.Message> messages = Arrays.asList(m, m);
+        assertEquals(2, ResearchFinder.extract("chat", "Test", messages, 5, full()).size());
+    }
+
+    @Test public void fullTimelineReadsOldStatusAndBeyond150Events() {
+        List<ConversationLogic.Message> messages = new java.util.ArrayList<>();
+        for (int i = 0; i < 351; i++)
+            messages.add(new ConversationLogic.Message("user", "K-2T.27 abgeschlossen."));
+        List<ResearchTimeline.StatusEvidence> events = ResearchTimeline.collect("a", "Test", messages, full());
+        assertEquals(351, events.size());
+        assertEquals(1, events.get(0).messageNumber);
+        assertEquals(351, events.get(350).messageNumber);
+    }
+
+    @Test public void stopInterruptsCurrentConversation() {
+        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+        ResearchScan scan = new ResearchScan(true, () -> checks.incrementAndGet() > 5);
+        org.junit.Assert.assertThrows(java.util.concurrent.CancellationException.class,
+                () -> ResearchFinder.extract("a", "Test", Collections.nCopies(351,
+                        new ConversationLogic.Message("user", "Text.")), 5, scan));
+        assertTrue(scan.visited < 351);
+    }
+
+    @Test public void fullPathRejectsBrokenParentAndAcceptsNullRoot() throws Exception {
+        org.json.JSONObject leaf = new org.json.JSONObject().put("parent", "missing");
+        org.json.JSONObject chat = new org.json.JSONObject().put("current_node", "leaf")
+                .put("mapping", new org.json.JSONObject().put("leaf", leaf));
+        org.junit.Assert.assertThrows(IllegalArgumentException.class,
+                () -> ConversationLogic.visibleMessages(chat, full()));
+        leaf.put("parent", org.json.JSONObject.NULL);
+        assertTrue(ConversationLogic.visibleMessages(chat, full()).isEmpty());
+    }
+
     @Test public void reportsBlockerWithTraceableMessageNumber() {
         List<ConversationLogic.Message> chat = Arrays.asList(
                 new ConversationLogic.Message("user", "Go"),

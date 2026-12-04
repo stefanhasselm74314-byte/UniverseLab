@@ -32,7 +32,15 @@ final class ConversationLogic {
     private ConversationLogic() { }
 
     static List<Message> visibleMessages(JSONObject conversation) {
+        return visibleMessages(conversation, null);
+    }
+
+    static List<Message> visibleMessages(JSONObject conversation, ResearchScan scan) {
+        boolean strict = scan != null && scan.full;
         JSONObject mapping = conversation.optJSONObject("mapping");
+        if (strict && (mapping == null || conversation.isNull("current_node")
+                || conversation.optString("current_node", "").isEmpty()))
+            throw new IllegalArgumentException("Aktiver Gesprächspfad fehlt");
         if (mapping == null) return Collections.emptyList();
 
         String nodeId = conversation.optString("current_node", "");
@@ -41,12 +49,20 @@ final class ConversationLogic {
 
         // Export graphs may contain regenerated branches. Follow the current path
         // rather than merging all nodes into a falsely ordered conversation.
-        while (!nodeId.isEmpty() && visited.add(nodeId) && visited.size() < 100000) {
+        while (!nodeId.isEmpty()) {
+            if (scan != null) scan.checkpoint();
+            if (!visited.add(nodeId)) {
+                if (strict) throw new IllegalArgumentException("Zyklus im Gesprächspfad");
+                break;
+            }
             JSONObject node = mapping.optJSONObject(nodeId);
-            if (node == null) break;
+            if (node == null) {
+                if (strict) throw new IllegalArgumentException("Beitrag im Gesprächspfad fehlt");
+                break;
+            }
             Message message = fromNode(node);
             if (message != null) reversed.add(message);
-            nodeId = node.optString("parent", "");
+            nodeId = node.isNull("parent") ? "" : node.optString("parent", "");
         }
 
         Collections.reverse(reversed);

@@ -224,7 +224,7 @@ final class ChatStore {
 
     static File archiveRoot(Context context) {
         File root = context.getFilesDir();
-        return context.getPackageName().endsWith(".restoreqa20") ? new File(root, "qa-archive") : root;
+        return context.getPackageName().endsWith(".fullscanqa21") ? new File(root, "qa-archive") : root;
     }
 
     ChatStore(Context context) throws IOException {
@@ -1546,13 +1546,13 @@ final class ResearchRegister {
                 || finding.messageNumber <= 0)
             throw new IOException("Fundstelle nicht eindeutig identifiziert");
         validateReview(stage, state, note);
-        String id = idForFinding(finding);
+        String id = storageId(finding);
         Record former = records.get(id);
         if (former == null && records.size() >= MAX_ENTRIES)
             throw new IOException("Forschungsregister ist auf 5000 Einträge begrenzt");
         long time = System.currentTimeMillis();
         Record next = new Record(id, finding.chatId, limit(finding.chatTitle, 180),
-                finding.messageNumber, limit(finding.role, 30), limit(finding.excerpt, 700),
+                finding.messageNumber, limit(finding.role, 30), limit(finding.displayExcerpt, 700),
                 limit(finding.kind, 80), stage, state, note,
                 former == null ? time : former.createdAt, time);
         records.put(id, next);
@@ -1580,6 +1580,15 @@ final class ResearchRegister {
         records.remove(id);
         try { persist(); }
         catch (IOException error) { records.put(id, former); throw error; }
+    }
+
+    synchronized String storageId(ResearchFinder.Finding finding) {
+        String legacy = idForFinding(finding);
+        String specific = fingerprint(legacy + "\n" + finding.excerpt + "\n" + finding.displayExcerpt);
+        if (records.containsKey(specific)) return specific;
+        Record previous = records.get(legacy);
+        if (previous != null && previous.excerpt.equals(finding.excerpt)) return legacy;
+        return specific;
     }
 
     static String idForFinding(ResearchFinder.Finding finding) {

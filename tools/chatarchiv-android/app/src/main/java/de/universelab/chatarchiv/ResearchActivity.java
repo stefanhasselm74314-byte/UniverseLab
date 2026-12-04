@@ -44,6 +44,10 @@ public final class ResearchActivity extends Activity {
     private Button scopeButton;
     private Button moreButton;
     private FindingsAdapter adapter;
+    private Button scanMenu;
+    private boolean fullMode;
+    private long visitedMessages, skippedMessages, partialMessages;
+    private int selectedChats;
     private boolean scanning;
     private boolean scanInterrupted;
     private int checkedChats;
@@ -71,15 +75,16 @@ public final class ResearchActivity extends Activity {
 
         // Two compact navigation controls instead of a growing stack of scan buttons.
         LinearLayout actions = Ui.row(this);
-        Button scanMenu = Ui.button(this, "Chats prüfen ▾");
+        scanMenu = Ui.button(this, "Chats prüfen ▾");
         Button registerButton = Ui.button(this, "Forschungsregister");
         actions.addView(scanMenu, Ui.weight(1));
         actions.addView(registerButton, Ui.weight(1));
         root.addView(actions);
         scanMenu.setOnClickListener(view -> Ui.showFramedMenu(this,
                 "Chats für Fundstellenprüfung",
-                new String[]{"UniverseLab prüfen", "Alle Chats prüfen"},
-                "Abbrechen", (dialog, index) -> beginScan(index == 1)));
+                new String[]{"Schnellprüfung · UniverseLab", "Schnellprüfung · alle Chats",
+                        "Vollprüfung · UniverseLab", "Vollprüfung · alle Chats"},
+                "Abbrechen", (dialog, index) -> beginScan(index == 1 || index == 3, index >= 2)));
         registerButton.setOnClickListener(view ->
                 startActivity(new Intent(this, ResearchRegisterActivity.class)));
 
@@ -148,7 +153,7 @@ public final class ResearchActivity extends Activity {
             showFilteredResults();
         });
         root.addView(moreButton);
-        beginScan(false);
+        beginScan(false, false);
     }
 
     private void openContribution(String chatId, int messageNumber) {
@@ -179,7 +184,7 @@ public final class ResearchActivity extends Activity {
         if (scanning) return;
         try {
             ResearchRegister register = new ResearchRegister(this);
-            ResearchRegister.Record existing = register.get(ResearchRegister.idForFinding(finding));
+            ResearchRegister.Record existing = register.get(register.storageId(finding));
             ResearchRegisterActivity.promptReview(this, existing, (stage, state, note) -> {
                 register.addFinding(finding, stage, state, note);
             }, () -> status.setText("Fundstelle manuell im Forschungsregister gespeichert. "
@@ -191,9 +196,11 @@ public final class ResearchActivity extends Activity {
         }
     }
 
-    private void beginScan(boolean includeAll) {
+    private void beginScan(boolean includeAll, boolean full) {
         if (scanning) return;
         scanning = true;
+        scanMenu.setEnabled(false);
+        fullMode = full;
         cancel.set(false);
         allFindings.clear();
         findings.clear();
@@ -210,22 +217,34 @@ public final class ResearchActivity extends Activity {
             List<ResearchTimeline.StatusEvidence> chronology = new ArrayList<>();
             int checked = 0;
             int errors = 0;
+            int selected = 0;
+            long visited = 0, skipped = 0, partial = 0;
             try {
                 ChatStore store = new ChatStore(this);
                 List<ChatStore.Entry> entries = store.snapshot();
+                for (ChatStore.Entry entry : entries)
+                    if (includeAll || ChatStore.PROJECT.equals(entry.category)) selected++;
                 for (ChatStore.Entry entry : entries) {
                     if (cancel.get() || Thread.currentThread().isInterrupted()) break;
                     if (!includeAll && !ChatStore.PROJECT.equals(entry.category)) continue;
                     try {
+                        ResearchScan scan = new ResearchScan(full, cancel::get);
                         JSONObject conversation = store.loadConversation(entry.id);
                         List<ConversationLogic.Message> visible =
-                                ConversationLogic.visibleMessages(conversation);
-                        next.addAll(ResearchFinder.extract(entry.id, entry.title, visible, 5));
-                        chronology.addAll(ResearchTimeline.collect(entry.id, entry.title, visible));
+                                ConversationLogic.visibleMessages(conversation, scan);
+                        List<ResearchFinder.Finding> batch = ResearchFinder.extract(
+                                entry.id, entry.title, visible, 5, scan);
+                        chronology.addAll(ResearchTimeline.collect(entry.id, entry.title, visible, scan));
+                        next.addAll(batch);
+                        visited += scan.visited;
+                        skipped += visible.size() - scan.visited;
+                        partial += scan.partial;
+                        checked++;
+                    } catch (java.util.concurrent.CancellationException stopped) {
+                        break;
                     } catch (Exception unreadable) {
                         errors++;
                     }
-                    checked++;
                     if (checked % 5 == 0) {
                         int count = checked;
                         runOnUiThread(() -> {
@@ -238,9 +257,11 @@ public final class ResearchActivity extends Activity {
             }
             next.sort(Comparator.comparingInt((ResearchFinder.Finding f) -> f.priority).reversed());
             Map<ResearchFinder.Finding, ResearchTimeline.Review> statusReviews =
-                    ResearchTimeline.reconcile(next, chronology);
+                    ResearchTimeline.reconcile(next, chronology, cancel::get);
             List<ResearchFinder.Finding> result = next;
             int done = checked;
+            int totalSelected = selected;
+            long totalVisited = visited, totalSkipped = skipped, totalPartial = partial;
             int failed = errors;
             boolean interrupted = cancel.get();
             runOnUiThread(() -> {
@@ -252,6 +273,11 @@ public final class ResearchActivity extends Activity {
                 scanning = false;
                 scanInterrupted = interrupted;
                 checkedChats = done;
+                selectedChats = totalSelected;
+                visitedMessages = totalVisited;
+                skippedMessages = totalSkipped;
+                partialMessages = totalPartial;
+                scanMenu.setEnabled(true);
                 unreadableChats = failed;
                 cancelButton.setVisibility(View.GONE);
                 filterButton.setEnabled(true);
@@ -279,12 +305,15 @@ public final class ResearchActivity extends Activity {
         int remaining = matching - findings.size();
         moreButton.setVisibility(remaining > 0 ? View.VISIBLE : View.GONE);
         if (remaining > 0) moreButton.setText("Weitere " + Math.min(100, remaining) + " anzeigen · " + remaining + " übrig");
-        status.setText((scanInterrupted ? "Abgebrochen · " : "Prüfung abgeschlossen · ")
-                + checkedChats + " Chats · " + allFindings.size() + " heuristische Hinweise · "
+        status.setText((fullMode ? "Vollprüfung" : "Schnellprüfung")
+                + (scanInterrupted ? " abgebrochen · " : unreadableChats > 0 ? " mit Lücken · " : " abgeschlossen · ")
+                + checkedChats + "/" + selectedChats + " Chats · " + visitedMessages + " sichtbare Beiträge"
+                + (partialMessages > 0 ? " (davon " + partialMessages + " teilweise)" : "")
+                + " · " + skippedMessages + " übersprungen in gelesenen Chats · " + allFindings.size() + " heuristische Hinweise · "
                 + findings.size() + " von " + matching + " im Filter angezeigt"
                 + " · " + linked + " spätere Statusverknüpfungen unter angezeigten Fundstellen"
                 + (unreadableChats > 0 ? " · " + unreadableChats + " nicht lesbar" : "")
-                + (checkedChats == 0
+                + (selectedChats == 0 && unreadableChats == 0
                         ? ". Im geprüften Bereich sind keine Chats. Die Filter lassen "
                           + "sich auswählen, liefern aber ohne Quelle keine Fundstellen."
                         : ". Antippen öffnet den Originalbeitrag."));
