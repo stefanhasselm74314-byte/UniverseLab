@@ -171,9 +171,9 @@ public sealed class MainWindow : Form
             readerBottom.Controls.Add(CreateButton("Altversionen", (_, _) => ShowVersions(archive)));
         readerBottom.AutoScroll = true;
         _navigation.Dock = DockStyle.Top;
-        _navigation.Height = 54;
-        _navigation.WrapContents = false;
-        _navigation.AutoScroll = true;
+        _navigation.AutoSize = true;
+        _navigation.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _navigation.WrapContents = true;
         _navigation.Visible = false;
         _previous = CreateButton("Zurück", (_,_) => ShowPassage(_passageIndex - 1), managedByBusy: false);
         _next = CreateButton("Weiter", (_,_) => ShowPassage(_passageIndex + 1), managedByBusy: false);
@@ -325,13 +325,14 @@ public sealed class MainWindow : Form
 
     private void UpdateNavigation()
     {
-        _previous.Enabled = !_busy && !_wholeChat && _passageIndex > 0;
-        _next.Enabled = !_busy && !_wholeChat && _passageIndex + 1 < _passages.Count;
+        _navigation.Enabled = !_busy;
+        _previous.Enabled = !_wholeChat && _passageIndex > 0;
+        _next.Enabled = !_wholeChat && _passageIndex + 1 < _passages.Count;
         _previous.Visible = _next.Visible = !_linkedSource;
-        _context.Enabled = !_busy && !_wholeChat && _passages.Count > 0 && _currentMessages.Count > 1;
+        _context.Enabled = !_wholeChat && _passages.Count > 0 && _currentMessages.Count > 1;
         _context.Text = _showContext ? "Kontext ausblenden" : "Kontext zeigen";
-        _cite.Enabled = !_busy && !_wholeChat && _passages.Count > 0;
-        _toggleView.Enabled = !_busy && _passages.Count > 0;
+        _cite.Enabled = !_wholeChat && _passages.Count > 0;
+        _toggleView.Enabled = _passages.Count > 0;
         _toggleView.Text = _wholeChat ? "Zur Fundstelle" : "Ganzer Chat";
     }
 

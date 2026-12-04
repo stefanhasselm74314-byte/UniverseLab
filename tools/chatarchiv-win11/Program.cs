@@ -83,8 +83,10 @@ internal static class Program
         Submit("Zielpunkt");
         if (reader.SelectedText != "Zielpunkt") return Fail($"erste Markierung [{Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(reader.SelectedText))}]");
         if (!reader.Text.Contains("Erster Zielpunkt")) return Fail("erster Originaltext");
-        ButtonWith("Kontext zeigen").PerformClick();
-        if (!reader.Text.Contains("Erster Beitrag") || !reader.Text.Contains("Zweiter ZIELPUNKT") || reader.SelectedText != "Zielpunkt") return Fail("Kontext und Markierung");
+        var context = ButtonWith("Kontext zeigen");
+        if (!context.Enabled || !context.Visible || !context.CanSelect) return Fail($"Kontextschalter bereit: {context.Enabled}/{context.Visible}/{context.CanSelect}");
+        context.PerformClick();
+        if (!reader.Text.Contains("Erster Beitrag") || !reader.Text.Contains("Zweiter ZIELPUNKT") || reader.SelectedText != "Zielpunkt") return Fail("Kontext und Markierung · Schalter " + context.Text);
         ButtonWith("Beleg kopieren").PerformClick();
         string citation = copied();
         if (!citation.Contains("Chat-ID: ui") || !citation.Contains("Beitrag: 2 von 3") ||
