@@ -17,6 +17,21 @@ internal static class Program
                 main.Show();
                 Application.DoEvents();
                 if (!main.Visible || !main.IsHandleCreated) return 1;
+                var row = ProjectAtlas.Summarize(new ArchiveEntry { Id="a", Title="Hyperzeit" },
+                    [new VisibleMessage("user","Korrektur: Die Zeitangabe wurde angepasst.",0)],null,default);
+                var other = ProjectAtlas.Summarize(new ArchiveEntry { Id="b", Title="Speiseplan" },
+                    [new VisibleMessage("user","Das Rezept wurde getestet.",0)],null,default);
+                using var atlas = new AtlasWindow([row,other],0);
+                atlas.Shown += (_,_) => atlas.BeginInvoke(new Action(() => {
+                    var filter=(ComboBox)atlas.Controls.Find("Themen",true).Single();
+                    var chats=(ListBox)atlas.Controls.Find("Chats",true).Single();
+                    filter.SelectedIndex=filter.FindStringExact("Küche (1)");
+                    if (chats.Items.Count!=1 || !ReferenceEquals(chats.SelectedItem,other)) { atlas.Close(); return; }
+                    var open=(Button)atlas.Controls.Find("Original",true).Single();
+                    if (open.Enabled) open.PerformClick(); else atlas.Close();
+                }));
+                if (atlas.ShowDialog(main)!=DialogResult.OK || atlas.Source is not { } target ||
+                    target.Chat.Chat.Id!="b" || target.Passage.Number!=1) return 1;
                 main.Close();
                 return 0;
             }

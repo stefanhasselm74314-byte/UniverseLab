@@ -40,7 +40,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.2.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.3.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -71,6 +71,7 @@ public sealed class MainWindow : Form
             toolbar.Controls.Add(CreateButton("Android-Vollbackup öffnen", async (_, _) => await OpenFullBackup()));
         if (!backupView) toolbar.Controls.Add(CreateButton("JSON / ZIP importieren", async (_, _) => await ImportFiles()));
         if (!backupView) toolbar.Controls.Add(CreateButton("Ordner durchsuchen", async (_, _) => await ImportFolder()));
+        toolbar.Controls.Add(CreateButton("Projektübersicht", async (_, _) => await OpenAtlas()));
         toolbar.Controls.Add(CreateButton("Volltext suchen", async (_, _) => await Search()));
         toolbar.Controls.Add(CreateButton("Forschungsnavigator", async (_, _) => await OpenNavigator()));
         toolbar.Controls.Add(CreateButton("Chat exportieren", (_, _) => ExportSelected()));
@@ -215,6 +216,7 @@ public sealed class MainWindow : Form
     {
         if (_list.SelectedItem is not ChatRow row) { _current = null; _currentMessages = []; _reader.Clear(); _heading.Text = "Gespräch auswählen"; _subheading.Text = ""; return; }
         _current = row.Entry;
+        _currentMessages = [];
         try
         {
             _currentMessages = _store.Messages(row.Entry);
@@ -440,6 +442,26 @@ public sealed class MainWindow : Form
         dialog.ShowDialog(this);
     }
 
+    private async Task OpenAtlas()
+    {
+        if (_busy) return;
+        MarkBusy(true);
+        SetStatus("Projektübersicht wird erstellt …");
+        try
+        {
+            var progress = new Progress<(int Done,int Total)>(p => SetStatus($"Projektübersicht · {p.Done}/{p.Total} Chats"));
+            var result = await Task.Run(() => ProjectAtlas.Scan(_store, _closing.Token,
+                (n,total) => ((IProgress<(int,int)>)progress).Report((n,total))));
+            using var atlas = new AtlasWindow(result.Chats,result.Skipped);
+            SetStatus($"{result.Chats.Count} aktive Chats ausgewertet · {result.Skipped} nicht lesbar");
+            if (atlas.ShowDialog(this) == DialogResult.OK && atlas.Source is { } source)
+                SelectSource(source.Chat.Chat.Id,source.Passage.Number,source.Passage);
+        }
+        catch (OperationCanceledException) { SetStatus("Projektübersicht abgebrochen."); }
+        catch (Exception error) { ShowError("Projektübersicht konnte nicht geöffnet werden",error); }
+        finally { MarkBusy(false); }
+    }
+
     private async Task OpenNavigator()
     {
         if (_busy) return;
@@ -471,7 +493,9 @@ public sealed class MainWindow : Form
         finally { MarkBusy(false); }
     }
 
-    private void SelectById(string id, int number)
+    private void SelectById(string id, int number) => SelectSource(id, number, null);
+
+    private void SelectSource(string id, int number, AtlasPassage? quote)
     {
         _searchResults = null;
         var item = _store.Snapshot().FirstOrDefault(e => e.Id == id);
@@ -481,6 +505,8 @@ public sealed class MainWindow : Form
         for (int i=0; i<_list.Items.Count; i++)
             if ((_list.Items[i] as ChatRow)?.Entry.Id == id) { _list.SelectedIndex=i; break; }
         if (number<1 || number>_currentMessages.Count) { SetStatus("Der verknüpfte Beitrag fehlt in dieser Fassung."); return; }
+        if (quote != null && (_current?.Id != id || !quote.Matches(_currentMessages)))
+        { SetStatus("Die Quellfassung hat sich geändert. Bitte die Projektübersicht erneut öffnen."); return; }
         var message = _currentMessages[number-1];
         _reader.Text = $"Beitrag {number} von {_currentMessages.Count} · {message.Role}\n\n{message.Body}";
         _reader.SelectionStart=0; _reader.ScrollToCaret();

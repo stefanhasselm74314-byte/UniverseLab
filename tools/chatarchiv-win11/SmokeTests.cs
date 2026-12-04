@@ -46,6 +46,8 @@ internal static class SmokeTests
         Assert(ResearchScanner.Scan(longChat,longChat.Snapshot()).Count==0,"quick scan depth");
         Assert(ResearchScanner.Scan(longChat,longChat.Snapshot(),full:true).Single().Number==1,"full scan first of 351");
         var store = new ArchiveStore(Path.Combine(root, "private"));
+        var longSummary = ProjectAtlas.Scan(longChat, default).Chats.Single();
+        Assert(longSummary.Passages.Any(q => q.Number == 1 && q.Label == "Aussage zum Prüfstand"), "atlas first of 351");
         var first = await store.ImportAsync([export]);
         Assert(first.Added == 1 && store.Count == 1, "first import");
         Assert(store.Snapshot().Single().Category == "projekt", "category");
@@ -55,6 +57,16 @@ internal static class SmokeTests
         var messages = store.Messages(entry);
         Assert(messages.Count == 2 && messages[0].Role == "user", "active branch");
         Assert(messages.All(m => !m.Body.Contains("Nicht sichtbare", StringComparison.Ordinal)), "hidden content");
+        var atlas = ProjectAtlas.Scan(store, default);
+        var summary = atlas.Chats.Single();
+        Assert(summary.Topics.SequenceEqual(new[]{"UniverseLab"}) && !summary.Manual && atlas.Skipped == 0,"atlas automatic title");
+        Assert(summary.Passages.All(p => p.Matches(messages)) && summary.Passages.Any(p => p.Number == 2), "atlas original visible messages");
+        Assert(!summary.Passages[0].Matches([new VisibleMessage("user","Veränderte Fassung",0)]),"reject stale source");
+        string longLine = new string('x', 125000) + " Korrektur: Für die Küche angepasst.";
+        var longMessages = new List<VisibleMessage>{ new("user",longLine,0), new("assistant","Die Kamera wurde nicht getestet.",0) };
+        var corrections = ProjectAtlas.Summarize(entry,longMessages,null,default);
+        Assert(corrections.Passages.Any(p => p.Label=="Korrekturhinweis" && p.Text.Contains("Korrektur:") && p.Matches(longMessages)), "late verbatim source");
+        Assert(corrections.Passages.All(p => p.Label!="Berichtetes Ergebnis"), "negated result");
         var results = await store.SearchAsync(store.Snapshot(), "Nullmode", CancellationToken.None);
         Assert(results.Count == 1, "full text search");
         var findings = ResearchScanner.Scan(store, store.Snapshot());
@@ -87,6 +99,7 @@ internal static class SmokeTests
             ["conversations/"+stem+".json"]=raw, ["conversations/"+trashStem+".json"]=trashRaw,
             ["conversation-versions/"+stem+"-"+Sha(old)+".json"]=old,
             ["research-register.json"]=JsonSerializer.Serialize(new {format="universelab-research-register",version=1,
+                project_tags=new Dictionary<string,string[]> { ["chat-123"]=["Materialatlas", "Prüfstand"] },
                 entries=new[]{new {chat_id="chat-123",message_number=2,stage="HPVS",state="Offen",note="Nachsehen",excerpt="Nullmode"}}})
         };
         string Write(string filename, bool corrupt) {
@@ -102,6 +115,9 @@ internal static class SmokeTests
         using var archive=AndroidFullBackup.Open(Write("full.zip",false),default);
         var entry=archive.Snapshot().Single(e=>e.Category=="projekt");
         Assert(archive.Count==2 && entry.Title=="Lokal umbenannt" && archive.Versions==1,"full backup inventory");
+        var atlas = ProjectAtlas.Scan(archive, default);
+        Assert(atlas.Chats.Single().Manual && atlas.Chats[0].Topics.SequenceEqual(new[]{"Materialatlas","Prüfstand"}),"Android topic override and trash exclusion");
+        Assert(atlas.Chats[0].Passages.All(p => p.Matches(archive.Messages(entry))),"Android source passages");
         Assert(archive.OriginalJson(entry)==raw && archive.Messages(entry).Count==2,"original main version");
         Assert(archive.SearchAsync([entry],"Nullmode",default).Result.Count==1,"search without optional index");
         Assert(archive.Register.Single().Number==2 && archive.Register.Single().Stage=="HPVS","Android register");

@@ -25,6 +25,7 @@ internal sealed class AndroidFullBackup : IArchiveReader, IDisposable
     private readonly ZipArchive zip;
     private readonly Dictionary<string, ArchiveEntry> chats = new(StringComparer.Ordinal);
     internal List<RegisterItem> Register { get; } = [];
+    internal Dictionary<string,string[]> ProjectTags { get; } = new(StringComparer.Ordinal);
     internal int Versions { get; private set; }
     private static readonly Regex PayloadName = new(@"\A(index\.json|research-register\.json|conversations/[a-f0-9]{64}\.(json|search)|conversation-versions/[a-f0-9]{64}-[a-f0-9]{64}\.json)\z");
     private AndroidFullBackup(ZipArchive zip) => this.zip = zip;
@@ -123,6 +124,15 @@ internal sealed class AndroidFullBackup : IArchiveReader, IDisposable
             var root = reg.RootElement;
             if (root.GetProperty("format").GetString() != "universelab-research-register" || root.GetProperty("version").GetInt32() != 1)
                 throw new InvalidDataException("Unbekanntes Registerformat.");
+            if (root.TryGetProperty("project_tags", out var tags) && tags.ValueKind == JsonValueKind.Object)
+                foreach (var item in tags.EnumerateObject())
+                {
+                    if (!chats.ContainsKey(item.Name) || item.Value.ValueKind != JsonValueKind.Array) continue;
+                    var names = item.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String)
+                        .Select(v => v.GetString()!).Where(v => v.Length is > 0 and <= 80 && !v.Any(char.IsControl))
+                        .Distinct(StringComparer.Ordinal).Take(20).ToArray();
+                    if (names.Length > 0) ProjectTags[item.Name] = names;
+                }
             foreach (var row in root.GetProperty("entries").EnumerateArray())
             {
                 string Value(string key) => row.GetPropertyOrDefault(key).GetStringOrNull() ?? "";
