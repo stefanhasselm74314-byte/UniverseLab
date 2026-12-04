@@ -24,14 +24,15 @@ internal static class Program
                     """);
                 Task.Run(() => store.ImportAsync([source])).GetAwaiter().GetResult();
                 string copied = "";
-                using var main=new MainWindow(store, value => copied=value, () => copied);
+                string beleg = Path.Combine(temp,"Prüfbeleg.txt");
+                using var main=new MainWindow(store, value => copied=value, () => copied, _ => beleg);
                 int exitCode = 1;
                 main.Shown += async (_,_) =>
                 {
                     try
                     {
                         if (!main.Visible || !main.IsHandleCreated) return;
-                        if (!await CheckNavigation(main,() => copied)) return;
+                        if (!await CheckNavigation(main,() => copied,beleg)) return;
                         var row = ProjectAtlas.Summarize(new ArchiveEntry { Id="a", Title="Hyperzeit" },
                             [new VisibleMessage("user","Korrektur: Die Zeitangabe wurde angepasst.",0)],null,default);
                         var other = ProjectAtlas.Summarize(new ArchiveEntry { Id="b", Title="Speiseplan" },
@@ -66,7 +67,7 @@ internal static class Program
         return 0;
     }
 
-    private static async Task<bool> CheckNavigation(MainWindow main, Func<string> copied)
+    private static async Task<bool> CheckNavigation(MainWindow main, Func<string> copied,string file)
     {
         IEnumerable<Control> Descendants(Control c) => c.Controls.Cast<Control>()
             .SelectMany(child => Descendants(child).Prepend(child));
@@ -97,6 +98,9 @@ internal static class Program
         if (!citation.Contains("Chat-ID: ui") || !citation.Contains("Beitrag: 2 von 3") ||
             !citation.Contains("Rolle: Assistent") || !citation.EndsWith("Prüfung\r\nErster Zielpunkt hier.",StringComparison.Ordinal) ||
             citation.Contains("Zweiter ZIELPUNKT") || citation.Contains("Erster Beitrag")) return Fail("Belegtext");
+        ButtonWith("Beleg speichern").PerformClick();
+        await main.CitationCompletion.WaitAsync(TimeSpan.FromSeconds(15));
+        if (await File.ReadAllTextAsync(file) != citation) return Fail("Belegdatei speichern");
         ButtonWith("Kontext ausblenden").PerformClick();
         if (ButtonWith("Zurück").Enabled) return Fail("Zurück am Anfang aktiv");
         ButtonWith("Weiter").PerformClick();
@@ -112,6 +116,10 @@ internal static class Program
         await Submit("Unauffindbar");
         if (reader.Text.Length != 0 || ButtonWith("Weiter").Visible) return Fail("leere Ergebnisliste");
         ButtonWith("Beleg prüfen").PerformClick();
+        await main.CitationCompletion.WaitAsync(TimeSpan.FromSeconds(15));
+        if (!reader.Text.Contains("Erster Zielpunkt")) return Fail("Zwischenablage prüfen");
+        await Submit("Unauffindbar");
+        ButtonWith("Belegdatei prüfen").PerformClick();
         await main.CitationCompletion.WaitAsync(TimeSpan.FromSeconds(15));
         return reader.Text.Contains("Erster Zielpunkt") && !reader.Text.Contains("Zweiter ZIELPUNKT") &&
             Descendants(main).OfType<Label>().Any(l => l.Text.Contains("Belegtext und SHA-256 stimmen überein")) || Fail("Beleg erneut öffnen");

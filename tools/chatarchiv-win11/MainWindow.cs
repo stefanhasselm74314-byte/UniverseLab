@@ -37,6 +37,8 @@ public sealed class MainWindow : Form
     private readonly Button _toggleView;
     private readonly Button _context;
     private readonly Button _cite;
+    private readonly Button _saveCitation;
+    private readonly Func<string?,string?> _pickCitationPath;
     private readonly Action<string> _copyCitation;
     private readonly Func<string> _readCitation;
     internal Task CitationCompletion { get; private set; } = Task.CompletedTask;
@@ -50,15 +52,17 @@ public sealed class MainWindow : Form
 
     public MainWindow() : this(new ArchiveStore()) { }
 
-    internal MainWindow(IArchiveReader store, Action<string>? copyCitation = null, Func<string>? readCitation = null)
+    internal MainWindow(IArchiveReader store, Action<string>? copyCitation = null, Func<string>? readCitation = null,
+        Func<string?,string?>? pickCitationPath = null)
     {
         _store = store;
         _copyCitation = copyCitation ?? Clipboard.SetText;
         _readCitation = readCitation ?? Clipboard.GetText;
+        _pickCitationPath = pickCitationPath ?? PickCitationPath;
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.7.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.8.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -91,6 +95,10 @@ public sealed class MainWindow : Form
         if (!backupView) toolbar.Controls.Add(CreateButton("Ordner durchsuchen", async (_, _) => await ImportFolder()));
         toolbar.Controls.Add(CreateButton("Projektübersicht", async (_, _) => await OpenAtlas()));
         toolbar.Controls.Add(CreateButton("Beleg prüfen", async (_,_) => await (CitationCompletion = OpenCitation())));
+        toolbar.Controls.Add(CreateButton("Belegdatei prüfen", async (_,_) => {
+            var path = _pickCitationPath(null);
+            if (path != null) await (CitationCompletion = OpenCitation(path));
+        }));
         toolbar.Controls.Add(CreateButton("Volltext suchen", async (_, _) => await (SearchCompletion = Search())));
         toolbar.Controls.Add(CreateButton("Forschungsnavigator", async (_, _) => await OpenNavigator()));
         toolbar.Controls.Add(CreateButton("Chat exportieren", (_, _) => ExportSelected()));
@@ -191,7 +199,8 @@ public sealed class MainWindow : Form
             ShowPassage(_passageIndex);
         }, managedByBusy: false);
         _cite = CreateButton("Beleg kopieren", (_,_) => CopySource(), managedByBusy: false);
-        _navigation.Controls.AddRange([_previous,_next,_context,_cite,_toggleView]);
+        _saveCitation = CreateButton("Beleg speichern", async (_,_) => await (CitationCompletion = SaveCitation()), managedByBusy: false);
+        _navigation.Controls.AddRange([_previous,_next,_context,_cite,_saveCitation,_toggleView]);
         _reader.Name = "Originaltext";
         _reader.HideSelection = false;
         _reader.Dock = DockStyle.Fill;
@@ -328,18 +337,51 @@ public sealed class MainWindow : Form
         catch (System.Runtime.InteropServices.ExternalException error) { ShowError("Zwischenablage nicht verfügbar",error); }
     }
 
-    private async Task OpenCitation()
+    private string? PickCitationPath(string? suggested)
+    {
+        using FileDialog dialog = suggested == null
+            ? new OpenFileDialog { Title="ChatArchiv-Belegdatei prüfen",CheckFileExists=true }
+            : new SaveFileDialog { Title="ChatArchiv-Beleg speichern",FileName=suggested,OverwritePrompt=true };
+        dialog.Filter = "ChatArchiv-Beleg (*.txt)|*.txt";
+        dialog.DefaultExt = "txt";
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+    }
+
+    private async Task SaveCitation()
+    {
+        if (_busy || _current == null || _wholeChat || _passages.Count == 0) return;
+        int n = _passages[_passageIndex].Index;
+        string? path = _pickCitationPath($"Beleg_{SafeName(_current.Title)}_{n+1:D4}.txt");
+        if (path == null) return;
+        var chat = _current;
+        var message = _currentMessages[n];
+        int count = _currentMessages.Count;
+        MarkBusy(true);
+        try
+        {
+            await Task.Run(() => SourceContribution.SaveAsync(path,
+                SourceContribution.Citation(chat,message,n,count),_closing.Token));
+            SetStatus($"Beleg für Beitrag {n+1} gespeichert · {Path.GetFileName(path)}");
+        }
+        catch (OperationCanceledException) { SetStatus("Speichern abgebrochen."); }
+        catch (Exception error) { ShowError("Beleg konnte nicht gespeichert werden",error); }
+        finally { MarkBusy(false); }
+    }
+
+    private async Task OpenCitation(string? path = null)
     {
         if (_busy) return;
         MarkBusy(true);
         try
         {
-            var reference = SourceContribution.Parse(_readCitation());
+            string text = path == null ? _readCitation() : await SourceContribution.ReadAsync(path,_closing.Token);
+            var reference = SourceContribution.Parse(text);
             SetStatus("Beleg wird im geöffneten Archiv geprüft …");
             var verified = await Task.Run(() => SourceContribution.Verify(_store,reference,_closing.Token));
             if (verified.Index < 0) { SetStatus(verified.Status); return; }
             SelectSource(reference.ChatId,verified.Index+1,null,verified.Original,reference.Role,verified.Status);
         }
+        catch (DecoderFallbackException) { SetStatus("Die Belegdatei enthält ungültiges UTF-8."); }
         catch (FormatException error) { SetStatus(error.Message); }
         catch (OperationCanceledException) { SetStatus("Belegprüfung abgebrochen."); }
         catch (Exception error) { ShowError("Belegprüfung fehlgeschlagen",error); }
@@ -353,7 +395,7 @@ public sealed class MainWindow : Form
         _previous.Visible = _next.Visible = !_linkedSource;
         _context.Visible = !_wholeChat && _passages.Count > 0 && _currentMessages.Count > 1;
         _context.Text = _showContext ? "Kontext ausblenden" : "Kontext zeigen";
-        _cite.Visible = !_wholeChat && _passages.Count > 0;
+        _saveCitation.Visible = _cite.Visible = !_wholeChat && _passages.Count > 0;
         _toggleView.Enabled = _passages.Count > 0;
         _toggleView.Text = _wholeChat ? "Zur Fundstelle" : "Ganzer Chat";
     }

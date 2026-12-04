@@ -1,4 +1,4 @@
-# UniverseLab ChatArchiv für Windows x64 · 0.7.0
+# UniverseLab ChatArchiv für Windows x64 · 0.8.0
 
 Das ZIP in einen Ordner entpacken und UniverseLab.ChatArchiv.Win11.exe öffnen. Die EXE enthält die .NET-Laufzeit. Der getestete Build ist für Windows x64 bestimmt.
 
@@ -19,6 +19,8 @@ Beim Öffnen eines Suchergebnisses zeigt das Lesefenster den ersten passenden si
 **Kontext zeigen** blendet den jeweils angrenzenden sichtbaren Beitrag vor und nach der Fundstelle ein. **Beleg kopieren** übernimmt den vollständigen ausgewählten Beitrag mit Titel, Chat-ID, sichtbarer Beitragsnummer, Rolle und SHA-256 des Beitragstextes in UTF-8. Die Nachbarbeiträge dienen nur der Anzeige. Diese Aktionen stehen auch bei Quellsprüngen aus Projektübersicht und Forschungsnavigator zur Verfügung.
 
 Mit **Beleg prüfen** liest die App einen vollständigen ChatArchiv-Beleg aus der Zwischenablage. Sie sucht im aktuell geöffneten Archiv anhand von Chat-ID, sichtbarer Beitragsnummer, Rolle und Textprüfsumme. Ist die Position verschoben, wird ein eindeutiger identischer Beitrag im selben Chat geöffnet. Abweichende Belegtexte, mehrdeutige Zuordnungen oder fehlende Quellen werden in der Statuszeile gemeldet. Unterschiede allein bei Zeilenenden werden gesondert angezeigt.
+
+Mit **Beleg speichern** legst du den angezeigten Beitrag mit seiner Quellenangabe als UTF-8-Textdatei ab. **Belegdatei prüfen** öffnet die Dateiauswahl und prüft diesen Beleg im aktuellen Archiv. Auch als UTF-8 gespeicherte vollständige Belege aus Version 0.6 oder 0.7 lassen sich so prüfen.
 
 ## Projektübersicht
 

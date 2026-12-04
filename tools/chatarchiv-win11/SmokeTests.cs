@@ -78,6 +78,7 @@ internal static class SmokeTests
         string late = new string('x',2_000_010)+" Ziel";
         var lateHit = ArchiveSearch.Locate("Ziel","Andere",[new("user",late,0)]).Passages.Single();
         Assert(lateHit.Start==late.Length-4,"seek beyond whole-chat display limit");
+        await TestCitationFile(root,store,entry);
         TestSources();
         TestVerification(store,entry);
         await TestSearchRankingAndBoundaries();
@@ -156,6 +157,28 @@ internal static class SmokeTests
             ("titel:Nullmode",false), ("TiTeL:„"+entry.Title+"“",true),
             ("interne Notiz",false), ("titel:\"\"",false), ("",true) })
             Assert((await store.SearchAsync([entry],query,default)).Any()==expected,"search form: "+query);
+    }
+
+    private static async Task TestCitationFile(string root,IArchiveReader store,ArchiveEntry chat)
+    {
+        string file = Path.Combine(root,"Beleg mit Leerzeichen.txt");
+        var messages = store.Messages(chat);
+        string citation = SourceContribution.Citation(chat,messages[0],0,messages.Count);
+        await File.WriteAllTextAsync(file,"alte Fassung");
+        await SourceContribution.SaveAsync(file,citation,default);
+        string text = await SourceContribution.ReadAsync(file,default);
+        Assert(text==citation && SourceContribution.Verify(store,SourceContribution.Parse(text),default).Index==0,"file citation resolves");
+        string unicode = "∇ Φ 🪐\r\n\nEnde  ";
+        await SourceContribution.SaveAsync(file,unicode,default);
+        Assert((await File.ReadAllBytesAsync(file)).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(unicode)),"exact UTF-8 including whitespace");
+        try { await SourceContribution.SaveAsync(file,"neu",new CancellationToken(true)); throw new Exception("cancelled save completed"); }
+        catch (OperationCanceledException) { }
+        Assert(await SourceContribution.ReadAsync(file,default)==unicode,"cancelled replacement preserves original");
+        await File.WriteAllTextAsync(file,citation,new System.Text.UTF8Encoding(true));
+        Assert(await SourceContribution.ReadAsync(file,default)==citation,"UTF-8 BOM accepted");
+        await File.WriteAllBytesAsync(file,new byte[]{0xff,0xff});
+        try { await SourceContribution.ReadAsync(file,default); throw new Exception("invalid UTF-8 accepted"); }
+        catch (System.Text.DecoderFallbackException) { }
     }
 
     private static void TestVerification(IArchiveReader store, ArchiveEntry entry)

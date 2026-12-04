@@ -14,6 +14,29 @@ internal static class SourceContribution
             + $"SHA-256 (Beitragstext, UTF-8): {digest}\n\n{message.Body}";
     }
 
+    private static readonly UTF8Encoding FileEncoding = new(false,true);
+
+    internal static async Task SaveAsync(string destination,string citation,CancellationToken cancel)
+    {
+        string path = Path.GetFullPath(destination);
+        string temporary = Path.Combine(Path.GetDirectoryName(path)!, $".chatarchiv-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await File.WriteAllTextAsync(temporary,citation,FileEncoding,cancel).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            File.Move(temporary,path,true);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    internal static async Task<string> ReadAsync(string path,CancellationToken cancel)
+    {
+        using var stream = File.OpenRead(path);
+        using var reader = new StreamReader(stream,FileEncoding,detectEncodingFromByteOrderMarks:false);
+        string text = await reader.ReadToEndAsync(cancel).ConfigureAwait(false);
+        return text.StartsWith('\uFEFF') ? text[1..] : text;
+    }
+
     private static string TextHash(string body) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
 
@@ -22,7 +45,7 @@ internal static class SourceContribution
 
     internal static Reference Parse(string text)
     {
-        const string invalid = "Kein vollständiger ChatArchiv-Beleg. Bitte zuerst „Beleg kopieren“ verwenden.";
+        const string invalid = "Kein vollständiger ChatArchiv-Beleg. Erwartet werden Quellenangaben, SHA-256 und Beitragstext.";
         int cursor = 0;
         string Line()
         {
