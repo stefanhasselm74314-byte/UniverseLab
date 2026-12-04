@@ -65,7 +65,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.12.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.13.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -140,6 +140,7 @@ public sealed class MainWindow : Form
         };
         leftTop.Controls.Add(_query, 0, 0);
 
+        _category.Name = "Chatkategorie";
         _category.Dock = DockStyle.Fill;
         _category.DropDownStyle = ComboBoxStyle.DropDownList;
         _category.FlatStyle = FlatStyle.Flat;
@@ -157,6 +158,7 @@ public sealed class MainWindow : Form
         };
         leftBottom.Controls.Add(CreateButton("→ UniverseLab", (_, _) => ChangeCategory("projekt")));
         leftBottom.Controls.Add(CreateButton("→ Weitere", (_, _) => ChangeCategory("andere")));
+        _list.Name = "Gespräche";
         _list.Dock = DockStyle.Fill;
         _list.BackColor = Panel;
         _list.ForeColor = Foreground;
@@ -226,6 +228,17 @@ public sealed class MainWindow : Form
         split.Panel2.Controls.Add(readerBottom);
 
         Controls.Add(split);
+        if (store is AndroidFullBackup full)
+        {
+            var inventory = new Label
+            {
+                Name = "Sicherungsbestand", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(14, 4, 8, 6),
+                ForeColor = Foreground, BackColor = Panel,
+                Text = $"Gesamtbestand · {full.ActiveCount} aktive Chats · {full.ProjectCount} UniverseLab · {full.OtherCount} weitere Chats"
+                    + Environment.NewLine + $"Papierkorb: {full.TrashCount} · Altversionen: {full.Versions} · Registereinträge: {full.Register.Count}"
+            };
+            Controls.Add(inventory);
+        }
         Controls.Add(toolbar);
         Controls.Add(title);
         Controls.Add(footer);
@@ -787,6 +800,7 @@ public sealed class FindingsWindow : Form
             Padding = new Padding(10, 8, 0, 0),
             Text = $"{findings.Count} heuristische Hinweise · historische Aussagen, nicht bestätigte heutige Forschungslücken"
         };
+        _list.Name = "Gespräche";
         _list.Dock = DockStyle.Top;
         _list.Height = 290;
         _list.View = View.Details;

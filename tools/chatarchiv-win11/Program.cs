@@ -28,17 +28,7 @@ internal static class Program
                 string invalid = Path.Combine(temp,"Ungültig.txt");
                 File.WriteAllText(invalid,"Ohne Quellenangabe");
                 string backupPath = Path.Combine(temp,"Test-Vollbackup.zip");
-                using (var zip = System.IO.Compression.ZipFile.Open(backupPath,System.IO.Compression.ZipArchiveMode.Create))
-                {
-                    byte[] index = "[]"u8.ToArray();
-                    using (var entry = zip.CreateEntry("index.json").Open()) entry.Write(index);
-                    string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(index)).ToLowerInvariant();
-                    using var manifest = zip.CreateEntry("manifest.json").Open();
-                    System.Text.Json.JsonSerializer.Serialize(manifest,new {
-                        format="universelab-chatarchiv-full",version=1,active=0,trash=0,historical_versions=0,missing_search_indexes=0,
-                        files=new[]{new {path="index.json",bytes=index.Length,sha256=digest}}
-                    });
-                }
+                SmokeTests.WriteInventoryFixture(backupPath);
                 store.RememberBackupAsync(backupPath).GetAwaiter().GetResult();
                 bool batch = false;
                 using var main=new MainWindow(store, value => copied=value, () => copied,
@@ -109,8 +99,22 @@ internal static class Program
             var child = Application.OpenForms.OfType<MainWindow>().FirstOrDefault(w => w != main && w.Visible);
             if (child == null) return;
             timer.Stop();
-            opened = child.Text.EndsWith("Android-Vollbackup", StringComparison.Ordinal);
-            child.Close();
+            try
+            {
+                var filter = (ComboBox)child.Controls.Find("Chatkategorie",true).Single();
+                var list = (ListBox)child.Controls.Find("Gespräche",true).Single();
+                var inventory = (Label)child.Controls.Find("Sicherungsbestand",true).Single();
+                int[] expectedCounts = [509,68,441,2];
+                for (int i = 0; i < expectedCounts.Length; i++)
+                {
+                    filter.SelectedIndex = i;
+                    if (list.Items.Count != expectedCounts[i] || !inventory.Visible ||
+                        inventory.Text != "Gesamtbestand · 509 aktive Chats · 68 UniverseLab · 441 weitere Chats"
+                            + Environment.NewLine + "Papierkorb: 2 · Altversionen: 0 · Registereinträge: 0") return;
+                }
+                opened = child.Text.EndsWith("Android-Vollbackup", StringComparison.Ordinal);
+            }
+            finally { child.Close(); }
         };
         timer.Start();
         button.PerformClick();

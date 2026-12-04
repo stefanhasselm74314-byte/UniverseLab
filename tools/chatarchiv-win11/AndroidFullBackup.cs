@@ -26,6 +26,10 @@ internal sealed class AndroidFullBackup : IArchiveReader, IDisposable
     private readonly Dictionary<string, ArchiveEntry> chats = new(StringComparer.Ordinal);
     internal List<RegisterItem> Register { get; } = [];
     internal Dictionary<string,string[]> ProjectTags { get; } = new(StringComparer.Ordinal);
+    internal int ProjectCount { get; private set; }
+    internal int TrashCount { get; private set; }
+    internal int ActiveCount => Count - TrashCount;
+    internal int OtherCount => ActiveCount - ProjectCount;
     internal int Versions { get; private set; }
     private static readonly Regex PayloadName = new(@"\A(index\.json|research-register\.json|conversations/[a-f0-9]{64}\.(json|search)|conversation-versions/[a-f0-9]{64}-[a-f0-9]{64}\.json)\z");
     private AndroidFullBackup(ZipArchive zip) => this.zip = zip;
@@ -95,7 +99,7 @@ internal sealed class AndroidFullBackup : IArchiveReader, IDisposable
             if (hashes.Count % 20 == 0) progress?.Invoke(hashes.Count, files.GetArrayLength());
         }
         using var index = ReadJson("index.json", 32 * 1024 * 1024);
-        int trash = 0, missingSearch = 0;
+        int missingSearch = 0;
         foreach (var row in index.RootElement.EnumerateArray())
         {
             var id = row.GetProperty("id").GetString() ?? "";
@@ -110,11 +114,12 @@ internal sealed class AndroidFullBackup : IArchiveReader, IDisposable
                 Category=row.GetPropertyOrDefault("category").GetStringOrNull() ?? "andere",
                 Created=row.GetPropertyOrDefault("created").GetNumberOrZero() };
             if (!chats.TryAdd(id, e)) throw new InvalidDataException("Doppelte Chat-ID.");
-            if (IsTrash(e)) trash++;
-            else if (e.Category is not ("projekt" or "andere")) throw new InvalidDataException("Unbekannte Kategorie.");
+            if (IsTrash(e)) TrashCount++;
+            else if (e.Category == "projekt") ProjectCount++;
+            else if (e.Category != "andere") throw new InvalidDataException("Unbekannte Kategorie.");
             if (!hashes.ContainsKey("conversations/" + Path.ChangeExtension(filename,"search"))) missingSearch++;
         }
-        if (trash != m.GetProperty("trash").GetInt32() || Count-trash != m.GetProperty("active").GetInt32() ||
+        if (TrashCount != m.GetProperty("trash").GetInt32() || ActiveCount != m.GetProperty("active").GetInt32() ||
             Versions != m.GetProperty("historical_versions").GetInt32() || missingSearch != m.GetProperty("missing_search_indexes").GetInt32() ||
             hashes.Keys.Count(p => p.StartsWith("conversations/")) != 2 * Count - missingSearch)
             throw new InvalidDataException("Die Bestandszahlen stimmen nicht überein.");

@@ -117,6 +117,36 @@ internal static class SmokeTests
         Assert(restoration.Added == 1 && restored.Count == 1, "restore from backup");
     }
 
+    internal static void WriteInventoryFixture(string path)
+    {
+        using var zip = ZipFile.Open(path,ZipArchiveMode.Create);
+        var files = new List<object>();
+        var index = new List<object>();
+        string Digest(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        void Add(string name, byte[] bytes)
+        {
+            using var entry = zip.CreateEntry(name).Open();
+            entry.Write(bytes);
+            files.Add(new {path=name, bytes=bytes.Length, sha256=Digest(bytes)});
+        }
+        for (int i = 0; i < 511; i++)
+        {
+            string id = $"fixture-{i}";
+            string file = Digest(System.Text.Encoding.UTF8.GetBytes(id)) + ".json";
+            string category = i switch { <68 => "projekt", <509 => "andere", 509 => "papierkorb", _ => "loeschung-ausstehend" };
+            string title = $"Testgespräch {i}";
+            var conversation = new {id, title, current_node="n", mapping=new {n=new {message=new {
+                author=new {role="user"}, content=new {content_type="text",parts=new[]{"Testbeitrag"}}
+            }}}};
+            Add("conversations/"+file,JsonSerializer.SerializeToUtf8Bytes(conversation));
+            index.Add(new {id,title,file,category});
+        }
+        Add("index.json",JsonSerializer.SerializeToUtf8Bytes(index));
+        using var manifest = zip.CreateEntry("manifest.json").Open();
+        JsonSerializer.Serialize(manifest,new {format="universelab-chatarchiv-full",version=1,active=509,trash=2,
+            historical_versions=0,missing_search_indexes=511,files});
+    }
+
     private static void TestFullBackup(string root, string source)
     {
         using var doc = JsonDocument.Parse(source);
@@ -147,6 +177,7 @@ internal static class SmokeTests
         }
         using var archive=AndroidFullBackup.Open(Write("full.zip",false),default);
         var entry=archive.Snapshot().Single(e=>e.Category=="projekt");
+        Assert(archive.ActiveCount==1 && archive.ProjectCount==1 && archive.OtherCount==0 && archive.TrashCount==1,"backup categories");
         Assert(archive.Count==2 && entry.Title=="Lokal umbenannt" && archive.Versions==1,"full backup inventory");
         var atlas = ProjectAtlas.Scan(archive, default);
         Assert(atlas.Chats.Single().Manual && atlas.Chats[0].Topics.SequenceEqual(new[]{"Materialatlas","Prüfstand"}),"Android topic override and trash exclusion");
