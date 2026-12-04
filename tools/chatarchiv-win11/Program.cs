@@ -27,6 +27,19 @@ internal static class Program
                 string beleg = Path.Combine(temp,"Prüfbeleg.txt");
                 string invalid = Path.Combine(temp,"Ungültig.txt");
                 File.WriteAllText(invalid,"Ohne Quellenangabe");
+                string backupPath = Path.Combine(temp,"Test-Vollbackup.zip");
+                using (var zip = System.IO.Compression.ZipFile.Open(backupPath,System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    byte[] index = "[]"u8.ToArray();
+                    using (var entry = zip.CreateEntry("index.json").Open()) entry.Write(index);
+                    string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(index)).ToLowerInvariant();
+                    using var manifest = zip.CreateEntry("manifest.json").Open();
+                    System.Text.Json.JsonSerializer.Serialize(manifest,new {
+                        format="universelab-chatarchiv-full",version=1,active=0,trash=0,historical_versions=0,missing_search_indexes=0,
+                        files=new[]{new {path="index.json",bytes=index.Length,sha256=digest}}
+                    });
+                }
+                store.RememberBackupAsync(backupPath).GetAwaiter().GetResult();
                 bool batch = false;
                 using var main=new MainWindow(store, value => copied=value, () => copied,
                     name => name == null && batch ? [invalid,beleg] : [beleg]);
@@ -47,6 +60,7 @@ internal static class Program
                                 throw new Exception($"Werkzeugleiste bei Fensterbreite {width} abgeschnitten.");
                         }
                         main.Size = savedSize;
+                        if (!await CheckRecentBackup(main)) return;
                         if (!await CheckNavigation(main,() => copied,beleg)) return;
                         batch = true;
                         if (!await CheckBatch(main)) return;
@@ -82,6 +96,26 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.Run(new MainWindow());
         return 0;
+    }
+
+    private static async Task<bool> CheckRecentBackup(MainWindow main)
+    {
+        var toolbar = main.Controls.Find("Werkzeugleiste", true).Single();
+        var button = toolbar.Controls.OfType<Button>().Single(b => b.Text == "Letztes Vollbackup öffnen");
+        if (!button.Visible || !button.Enabled) return false;
+        bool opened = false;
+        using var timer = new System.Windows.Forms.Timer { Interval=50 };
+        timer.Tick += (_,_) => {
+            var child = Application.OpenForms.OfType<MainWindow>().FirstOrDefault(w => w != main && w.Visible);
+            if (child == null) return;
+            timer.Stop();
+            opened = child.Text.EndsWith("Android-Vollbackup", StringComparison.Ordinal);
+            child.Close();
+        };
+        timer.Start();
+        button.PerformClick();
+        await main.BackupOpenCompletion.WaitAsync(TimeSpan.FromSeconds(15));
+        return opened && button.Enabled;
     }
 
     private static async Task<bool> CheckBatch(MainWindow main)

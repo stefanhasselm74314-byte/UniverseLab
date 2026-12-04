@@ -1,10 +1,10 @@
-# UniverseLab ChatArchiv für Windows x64 · 0.11.0
+# UniverseLab ChatArchiv für Windows x64 · 0.12.0
 
 Das ZIP in einen Ordner entpacken und UniverseLab.ChatArchiv.Win11.exe öffnen. Die EXE enthält die .NET-Laufzeit. Der getestete Build ist für Windows x64 bestimmt.
 
 ## Android-Vollbackup am PC lesen
 
-Auf dem Smartphone unter **Werkzeuge → Vollbackup mit Papierkorb, Altversionen und Register** eine Sicherung erstellen. Die ZIP-Datei auf den PC kopieren. In der Windows-App **Android-Vollbackup öffnen** wählen und die gepackte Datei auswählen. Die App prüft die SHA-256-Werte und Bestandszahlen. Sie öffnet das Backup in einem eigenen Lesefenster. Das lokale Arbeitsarchiv ist im Hauptfenster erreichbar.
+Auf dem Smartphone unter **Werkzeuge → Vollbackup mit Papierkorb, Altversionen und Register** eine Sicherung erstellen. Die ZIP-Datei auf den PC kopieren. In der Windows-App **Android-Vollbackup öffnen** wählen und die gepackte Datei auswählen. Die App prüft die SHA-256-Werte und Bestandszahlen. Sie öffnet das Backup in einem eigenen Lesefenster. Das lokale Arbeitsarchiv ist im Hauptfenster erreichbar. Nach erfolgreicher Prüfung erscheint dort **Letztes Vollbackup öffnen**. Windows merkt sich dafür den Dateipfad im lokalen Benutzerprofil. Beim erneuten Öffnen wird die ZIP wieder geprüft. Hast du die ZIP verschoben, kannst du ihren neuen Speicherort wählen.
 
 Die Kategorien umfassen aktive Chats und einen eigenen Papierkorbfilter. **Forschungsregister** zeigt übernommene Notizen und Stufen mit Sprung zur Quelle. **Altversionen** zeigt historische Fassungen des ausgewählten Chats. Den **Forschungsnavigator** auf UniverseLab oder alle aktiven Chats einstellen. Die Vollprüfung berücksichtigt den ganzen sichtbaren aktiven Gesprächspfad und verwendet die lokalen Windows-Erkennungsregeln. Die Schnellprüfung untersucht die letzten 350 Beiträge. Android und Windows können wegen unterschiedlicher Regeln verschiedene Trefferzahlen liefern. Unter Windows steht AICore nicht zur Verfügung.
 

@@ -42,6 +42,21 @@ internal static class SmokeTests
             """;
         await File.WriteAllTextAsync(export, json);
         TestFullBackup(root,json);
+        string profile = Path.Combine(root,"recent");
+        var firstRun = new ArchiveStore(profile);
+        Assert(firstRun.ReadRecentBackup() == null,"empty backup history");
+        string valid = Path.Combine(root,"full.zip");
+        await firstRun.RememberBackupAsync(valid);
+        var restarted = new ArchiveStore(profile);
+        Assert(restarted.ReadRecentBackup() == valid,"recent backup after restart");
+        using (var reopened = AndroidFullBackup.Open(restarted.ReadRecentBackup()!,default))
+            Assert(reopened.Count == 2,"reopened backup inventory");
+        string alternate = Path.Combine(root,"Verschoben ä.zip");
+        File.Move(valid,alternate);
+        Assert(!File.Exists(restarted.ReadRecentBackup()),"missing remembered file");
+        using (var relocated = AndroidFullBackup.Open(alternate,default))
+            await restarted.RememberBackupAsync(alternate);
+        Assert(new ArchiveStore(profile).ReadRecentBackup() == alternate,"new location persisted");
         var longChat=new LongChat();
         Assert(ResearchScanner.Scan(longChat,longChat.Snapshot()).Count==0,"quick scan depth");
         Assert(ResearchScanner.Scan(longChat,longChat.Snapshot(),full:true).Single().Number==1,"full scan first of 351");

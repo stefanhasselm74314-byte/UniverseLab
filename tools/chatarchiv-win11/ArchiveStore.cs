@@ -66,6 +66,26 @@ public sealed class ArchiveStore : IArchiveReader
         }
     }
 
+    private string RecentBackupFile => Path.Combine(_root, "last-android-backup.txt");
+
+    internal string? ReadRecentBackup()
+    {
+        try
+        {
+            var file = new FileInfo(RecentBackupFile);
+            if (!file.Exists || file.Length > 131072) return null;
+            string path = File.ReadAllText(file.FullName);
+            return Path.IsPathFullyQualified(path) && !path.Any(char.IsControl) ? path : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    internal Task RememberBackupAsync(string path) =>
+        SourceContribution.SaveAsync(RecentBackupFile, Path.GetFullPath(path), default);
+
     public List<ArchiveEntry> Snapshot() => _entries.Values
         .OrderByDescending(entry => entry.Created).ThenBy(entry => entry.Title).ToList();
 

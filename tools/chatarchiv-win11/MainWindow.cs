@@ -26,6 +26,9 @@ public sealed class MainWindow : Form
     private List<VisibleMessage> _currentMessages = [];
     private ArchiveEntry? _current;
     private bool _busy;
+    private string? _recentBackupPath;
+    private readonly Button? _recentBackupButton;
+    internal Task BackupOpenCompletion { get; private set; } = Task.CompletedTask;
     internal Task SearchCompletion { get; private set; } = Task.CompletedTask;
     private string _submittedQuery = "";
     private List<ArchiveSearch.Passage> _passages = [];
@@ -62,7 +65,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.11.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.12.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -86,8 +89,16 @@ public sealed class MainWindow : Form
         };
         if (store is AndroidFullBackup snapshot)
             toolbar.Controls.Add(CreateButton($"Forschungsregister ({snapshot.Register.Count})", (_, _) => ShowRegister(snapshot)));
-        else
-            toolbar.Controls.Add(CreateButton("Android-Vollbackup öffnen", async (_, _) => await OpenFullBackup()));
+        else if (store is ArchiveStore local)
+        {
+            _recentBackupPath = local.ReadRecentBackup();
+            toolbar.Controls.Add(CreateButton("Android-Vollbackup öffnen", async (_, _) =>
+                await (BackupOpenCompletion = OpenFullBackup())));
+            _recentBackupButton = CreateButton("Letztes Vollbackup öffnen", async (_, _) =>
+                await (BackupOpenCompletion = OpenFullBackup(_recentBackupPath)));
+            _recentBackupButton.Visible = _recentBackupPath != null;
+            toolbar.Controls.Add(_recentBackupButton);
+        }
         if (!backupView) toolbar.Controls.Add(CreateButton("JSON / ZIP importieren", async (_, _) => await ImportFiles()));
         if (!backupView) toolbar.Controls.Add(CreateButton("Ordner durchsuchen", async (_, _) => await ImportFolder()));
         toolbar.Controls.Add(CreateButton("Projektübersicht", async (_, _) => await OpenAtlas()));
@@ -587,19 +598,43 @@ public sealed class MainWindow : Form
         finally { MarkBusy(false); }
     }
 
-    private async Task OpenFullBackup()
+    private string? PickFullBackup(string title)
     {
-        using var picker = new OpenFileDialog { Filter = "Android-Vollbackup (*.zip)|*.zip", Title = "ChatArchiv-Vollbackup vom Smartphone öffnen" };
-        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        using var picker = new OpenFileDialog { Filter = "Android-Vollbackup (*.zip)|*.zip", Title = title };
+        return picker.ShowDialog(this) == DialogResult.OK ? picker.FileName : null;
+    }
+
+    private async Task OpenFullBackup(string? recentPath = null)
+    {
+        if (_busy || _store is not ArchiveStore local) return;
+        string? path = recentPath ?? PickFullBackup("ChatArchiv-Vollbackup vom Smartphone öffnen");
+        if (path == null) return;
         MarkBusy(true);
         SetStatus("Vollbackup wird gelesen und geprüft …");
         try
         {
             var progress = new Progress<(int, int)>(p => SetStatus($"Prüfsummen: {p.Item1}/{p.Item2} Dateien"));
-            using var archive = await Task.Run(() => AndroidFullBackup.Open(picker.FileName, _closing.Token,
-                    (n,total) => ((IProgress<(int,int)>)progress).Report((n,total))));
+            Task<AndroidFullBackup> Read(string file) => Task.Run(() => AndroidFullBackup.Open(file, _closing.Token,
+                (n,total) => ((IProgress<(int,int)>)progress).Report((n,total))));
+            AndroidFullBackup verified;
+            try { verified = await Read(path); }
+            catch (Exception error) when (recentPath != null && (error is FileNotFoundException or DirectoryNotFoundException))
+            {
+                SetStatus("Die letzte Sicherung wurde am gemerkten Ort nicht gefunden.");
+                path = PickFullBackup("Letzte Sicherung nicht gefunden – Vollbackup am neuen Ort wählen");
+                if (path == null) return;
+                verified = await Read(path);
+            }
+            using var archive = verified;
             using var window = new MainWindow(archive);
+            _recentBackupPath = path;
+            _recentBackupButton!.Visible = true;
+            bool saved = true;
+            try { await local.RememberBackupAsync(path); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { saved = false; }
             window.ShowDialog(this);
+            SetStatus(saved ? $"Zuletzt geöffnet: {Path.GetFileName(path)}"
+                : "Sicherung geöffnet. Der Dateipfad konnte für den nächsten Start nicht gespeichert werden.");
         }
         catch (OperationCanceledException) { SetStatus("Öffnen abgebrochen."); }
         catch (Exception error) { ShowError("Vollbackup konnte nicht geöffnet werden", error); }
