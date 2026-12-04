@@ -37,7 +37,7 @@ internal static class SourceContribution
         return text.StartsWith('\uFEFF') ? text[1..] : text;
     }
 
-    private static string TextHash(string body) =>
+    internal static string TextHash(string body) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
 
     internal sealed record Reference(string ChatId, int Number, string Role, string Digest, string Body);
@@ -79,7 +79,11 @@ internal static class SourceContribution
         cancel.ThrowIfCancellationRequested();
         var chat = store.Snapshot().FirstOrDefault(c => c.Id == reference.ChatId);
         if (chat == null) return new(-1,"Die Chat-ID fehlt im geöffneten Archiv.");
-        var messages = store.Messages(chat);
+        return VerifyMessages(store.Messages(chat),reference,cancel);
+    }
+
+    private static Verification VerifyMessages(List<VisibleMessage> messages,Reference reference,CancellationToken cancel)
+    {
         bool Matches(int i) => messages[i].Role == reference.Role && TextHash(messages[i].Body) == reference.Digest;
         int originalIndex = reference.Number-1;
         int found = -1;
@@ -103,6 +107,43 @@ internal static class SourceContribution
             : $"Beitrag eindeutig wiedergefunden · früher {reference.Number}, jetzt {found+1}.";
         return new(found,status + (exact ? " Belegtext und SHA-256 stimmen überein."
             : " SHA-256 des Originals stimmt. Im kopierten Text unterscheiden sich nur die Zeilenenden."), body);
+    }
+
+    internal sealed record FileResult(string Path,string Status,int Index=-1,string? ChatId=null,string? Role=null,string? Digest=null);
+
+    internal static async Task<List<FileResult>> VerifyFiles(IArchiveReader store,string[] files,
+        CancellationToken cancel,IProgress<int>? progress=null)
+    {
+        var chats = store.Snapshot().ToDictionary(c=>c.Id,StringComparer.Ordinal);
+        List<FileResult> results = [];
+        string? lastId = null;
+        List<VisibleMessage> messages = [];
+        foreach (string path in files)
+        {
+            cancel.ThrowIfCancellationRequested();
+            try
+            {
+                var reference = Parse(await ReadAsync(path,cancel).ConfigureAwait(false));
+                if (!chats.TryGetValue(reference.ChatId,out var chat))
+                    results.Add(new(path,"Die Chat-ID fehlt im geöffneten Archiv."));
+                else
+                {
+                    if (lastId != chat.Id)
+                    {
+                        messages = store.Messages(chat);
+                        lastId = chat.Id;
+                    }
+                    var verified = VerifyMessages(messages,reference,cancel);
+                    results.Add(new(path,verified.Status,verified.Index,chat.Id,reference.Role,reference.Digest));
+                }
+            }
+            catch (DecoderFallbackException) { results.Add(new(path,"Die Belegdatei enthält ungültiges UTF-8.")); }
+            catch (Exception error) when (error is IOException or FormatException or UnauthorizedAccessException
+                or System.Text.Json.JsonException or InvalidDataException)
+            { results.Add(new(path,error.Message)); }
+            if (results.Count==files.Length || results.Count%10==0) progress?.Report(results.Count);
+        }
+        return results;
     }
 
     private static string Display(string body) => body.Replace("\r\n","\n").Replace('\r','\n');

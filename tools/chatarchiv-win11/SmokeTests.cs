@@ -80,6 +80,7 @@ internal static class SmokeTests
         Assert(lateHit.Start==late.Length-4,"seek beyond whole-chat display limit");
         await TestCitationFile(root,store,entry);
         TestSources();
+        await TestBatch(root,store,entry);
         TestVerification(store,entry);
         await TestSearchRankingAndBoundaries();
         // Simulate older/damaged index sets while keeping the original chat available.
@@ -138,6 +139,7 @@ internal static class SmokeTests
         Assert(archive.OriginalJson(entry)==raw && archive.Messages(entry).Count==2,"original main version");
         Assert(archive.SearchAsync([entry],"Nullmode",default).Result.Count==1,"search without optional index");
         TestQueryForms(archive,entry).GetAwaiter().GetResult();
+        TestBatch(root,archive,entry).GetAwaiter().GetResult();
         TestVerification(archive,entry);
         Assert(archive.Register.Single().Number==2 && archive.Register.Single().Stage=="HPVS","Android register");
         Assert(archive.VersionMessages(archive.HistoricalVersions(entry).Single(),entry.Id).Count==2,"old version");
@@ -179,6 +181,23 @@ internal static class SmokeTests
         await File.WriteAllBytesAsync(file,new byte[]{0xff,0xff});
         try { await SourceContribution.ReadAsync(file,default); throw new Exception("invalid UTF-8 accepted"); }
         catch (System.Text.DecoderFallbackException) { }
+    }
+
+    private static async Task TestBatch(string root,IArchiveReader store,ArchiveEntry chat)
+    {
+        var messages = store.Messages(chat);
+        string text = SourceContribution.Citation(chat,messages[0],0,messages.Count);
+        string[] paths = new[]{"defekt","ok","fehlt","geändert","zweiter"}.Select(n=>Path.Combine(root,n+".txt")).ToArray();
+        await File.WriteAllBytesAsync(paths[0],new byte[]{0xff});
+        await File.WriteAllTextAsync(paths[1],text);
+        await File.WriteAllTextAsync(paths[3],text+"!");
+        await File.WriteAllTextAsync(paths[4],SourceContribution.Citation(chat,messages[1],1,messages.Count));
+        var results = await SourceContribution.VerifyFiles(store,paths,default);
+        Assert(results.Select(r=>r.Path).SequenceEqual(paths),"one result for each selected file in order");
+        Assert(results.Select(r=>r.Index).SequenceEqual(new[]{-1,0,-1,-1,1}),"mixed batch and continued checking");
+        Assert(results[1].ChatId==chat.Id && results[1].Digest==SourceContribution.TextHash(messages[0].Body),"linked source identity");
+        try { await SourceContribution.VerifyFiles(store,paths,new CancellationToken(true)); throw new Exception("cancelled batch completed"); }
+        catch (OperationCanceledException) { }
     }
 
     private static void TestVerification(IArchiveReader store, ArchiveEntry entry)

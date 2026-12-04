@@ -25,7 +25,11 @@ internal static class Program
                 Task.Run(() => store.ImportAsync([source])).GetAwaiter().GetResult();
                 string copied = "";
                 string beleg = Path.Combine(temp,"Prüfbeleg.txt");
-                using var main=new MainWindow(store, value => copied=value, () => copied, _ => beleg);
+                string invalid = Path.Combine(temp,"Ungültig.txt");
+                File.WriteAllText(invalid,"Ohne Quellenangabe");
+                bool batch = false;
+                using var main=new MainWindow(store, value => copied=value, () => copied,
+                    name => name == null && batch ? [invalid,beleg] : [beleg]);
                 int exitCode = 1;
                 main.Shown += async (_,_) =>
                 {
@@ -33,6 +37,8 @@ internal static class Program
                     {
                         if (!main.Visible || !main.IsHandleCreated) return;
                         if (!await CheckNavigation(main,() => copied,beleg)) return;
+                        batch = true;
+                        if (!await CheckBatch(main)) return;
                         var row = ProjectAtlas.Summarize(new ArchiveEntry { Id="a", Title="Hyperzeit" },
                             [new VisibleMessage("user","Korrektur: Die Zeitangabe wurde angepasst.",0)],null,default);
                         var other = ProjectAtlas.Summarize(new ArchiveEntry { Id="b", Title="Speiseplan" },
@@ -65,6 +71,34 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.Run(new MainWindow());
         return 0;
+    }
+
+    private static async Task<bool> CheckBatch(MainWindow main)
+    {
+        bool selected = false;
+        using var timer = new System.Windows.Forms.Timer { Interval=50 };
+        timer.Tick += (_,_) => {
+            var dialog = Application.OpenForms.OfType<CitationBatchWindow>().FirstOrDefault();
+            if (dialog == null || !dialog.Visible) return;
+            timer.Stop();
+            try
+            {
+                var list = (ListView)dialog.Controls.Find("Belege",true).Single();
+                var open = (Button)dialog.Controls.Find("Quelle",true).Single();
+                if (list.Items.Count != 2 || open.Enabled || list.Items[0].SubItems[1].Text != "Unbestätigt") return;
+                list.Items[0].Selected = false;
+                list.Items[1].Selected = true;
+                if (!open.Enabled || list.Items[1].SubItems[1].Text != "Bestätigt") return;
+                open.PerformClick();
+                selected = dialog.DialogResult == DialogResult.OK;
+            }
+            finally { if (!selected) dialog.Close(); }
+        };
+        timer.Start();
+        IEnumerable<Control> Children(Control c) => c.Controls.Cast<Control>().SelectMany(k=>Children(k).Prepend(k));
+        Children(main).OfType<Button>().Single(b=>b.Text=="Belegdatei prüfen").PerformClick();
+        await main.CitationCompletion.WaitAsync(TimeSpan.FromSeconds(15));
+        return selected && ((RichTextBox)main.Controls.Find("Originaltext",true).Single()).Text.Contains("Erster Zielpunkt");
     }
 
     private static async Task<bool> CheckNavigation(MainWindow main, Func<string> copied,string file)

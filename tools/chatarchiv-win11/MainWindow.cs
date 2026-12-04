@@ -38,7 +38,7 @@ public sealed class MainWindow : Form
     private readonly Button _context;
     private readonly Button _cite;
     private readonly Button _saveCitation;
-    private readonly Func<string?,string?> _pickCitationPath;
+    private readonly Func<string?,string[]> _pickCitationPath;
     private readonly Action<string> _copyCitation;
     private readonly Func<string> _readCitation;
     internal Task CitationCompletion { get; private set; } = Task.CompletedTask;
@@ -53,7 +53,7 @@ public sealed class MainWindow : Form
     public MainWindow() : this(new ArchiveStore()) { }
 
     internal MainWindow(IArchiveReader store, Action<string>? copyCitation = null, Func<string>? readCitation = null,
-        Func<string?,string?>? pickCitationPath = null)
+        Func<string?,string[]>? pickCitationPath = null)
     {
         _store = store;
         _copyCitation = copyCitation ?? Clipboard.SetText;
@@ -62,7 +62,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.8.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.9.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -96,8 +96,8 @@ public sealed class MainWindow : Form
         toolbar.Controls.Add(CreateButton("Projektübersicht", async (_, _) => await OpenAtlas()));
         toolbar.Controls.Add(CreateButton("Beleg prüfen", async (_,_) => await (CitationCompletion = OpenCitation())));
         toolbar.Controls.Add(CreateButton("Belegdatei prüfen", async (_,_) => {
-            var path = _pickCitationPath(null);
-            if (path != null) await (CitationCompletion = OpenCitation(path));
+            var paths = _pickCitationPath(null);
+            if (paths.Length != 0) await (CitationCompletion = paths.Length == 1 ? OpenCitation(paths[0]) : OpenCitations(paths));
         }));
         toolbar.Controls.Add(CreateButton("Volltext suchen", async (_, _) => await (SearchCompletion = Search())));
         toolbar.Controls.Add(CreateButton("Forschungsnavigator", async (_, _) => await OpenNavigator()));
@@ -337,21 +337,21 @@ public sealed class MainWindow : Form
         catch (System.Runtime.InteropServices.ExternalException error) { ShowError("Zwischenablage nicht verfügbar",error); }
     }
 
-    private string? PickCitationPath(string? suggested)
+    private string[] PickCitationPath(string? suggested)
     {
         using FileDialog dialog = suggested == null
-            ? new OpenFileDialog { Title="ChatArchiv-Belegdatei prüfen",CheckFileExists=true }
+            ? new OpenFileDialog { Title="ChatArchiv-Belegdatei prüfen",CheckFileExists=true,Multiselect=true }
             : new SaveFileDialog { Title="ChatArchiv-Beleg speichern",FileName=suggested,OverwritePrompt=true };
         dialog.Filter = "ChatArchiv-Beleg (*.txt)|*.txt";
         dialog.DefaultExt = "txt";
-        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileNames : [];
     }
 
     private async Task SaveCitation()
     {
         if (_busy || _current == null || _wholeChat || _passages.Count == 0) return;
         int n = _passages[_passageIndex].Index;
-        string? path = _pickCitationPath($"Beleg_{SafeName(_current.Title)}_{n+1:D4}.txt");
+        string? path = _pickCitationPath($"Beleg_{SafeName(_current.Title)}_{n+1:D4}.txt").FirstOrDefault();
         if (path == null) return;
         var chat = _current;
         var message = _currentMessages[n];
@@ -383,6 +383,25 @@ public sealed class MainWindow : Form
         }
         catch (DecoderFallbackException) { SetStatus("Die Belegdatei enthält ungültiges UTF-8."); }
         catch (FormatException error) { SetStatus(error.Message); }
+        catch (OperationCanceledException) { SetStatus("Belegprüfung abgebrochen."); }
+        catch (Exception error) { ShowError("Belegprüfung fehlgeschlagen",error); }
+        finally { MarkBusy(false); }
+    }
+
+    private async Task OpenCitations(string[] paths)
+    {
+        if (_busy) return;
+        MarkBusy(true);
+        try
+        {
+            SetStatus($"Belegprüfung · 0/{paths.Length} Dateien");
+            var progress = new Progress<int>(n=>SetStatus($"Belegprüfung · {n}/{paths.Length} Dateien"));
+            var results = await Task.Run(()=>SourceContribution.VerifyFiles(_store,paths,_closing.Token,progress));
+            using var dialog = new CitationBatchWindow(results);
+            if (dialog.ShowDialog(this)==DialogResult.OK && dialog.SelectedSource is { } source)
+                SelectSource(source.ChatId!,source.Index+1,null,expectedRole:source.Role,
+                    verifiedStatus:source.Status,expectedDigest:source.Digest);
+        }
         catch (OperationCanceledException) { SetStatus("Belegprüfung abgebrochen."); }
         catch (Exception error) { ShowError("Belegprüfung fehlgeschlagen",error); }
         finally { MarkBusy(false); }
@@ -669,7 +688,7 @@ public sealed class MainWindow : Form
     private void SelectById(string id, int number) => SelectSource(id, number, null);
 
     private void SelectSource(string id, int number, AtlasPassage? quote, string? expectedBody = null,
-        string? expectedRole = null, string? verifiedStatus = null)
+        string? expectedRole = null, string? verifiedStatus = null,string? expectedDigest = null)
     {
         _searchResults = null;
         var item = _store.Snapshot().FirstOrDefault(e => e.Id == id);
@@ -682,7 +701,9 @@ public sealed class MainWindow : Form
         if (quote != null && (_current?.Id != id || !quote.Matches(_currentMessages)))
         { SetStatus("Die Quellfassung hat sich geändert. Bitte die Projektübersicht erneut öffnen."); return; }
         var message = _currentMessages[number-1];
-        if (expectedBody != null && (_current?.Id != id || message.Role != expectedRole || message.Body != expectedBody))
+        if (expectedRole != null && (_current?.Id != id || message.Role != expectedRole ||
+            (expectedBody != null && message.Body != expectedBody) ||
+            (expectedDigest != null && SourceContribution.TextHash(message.Body) != expectedDigest)))
         { SetStatus("Die Quelle hat sich während der Prüfung geändert. Bitte erneut prüfen."); return; }
         int offset = quote == null ? 0 : message.Body.IndexOf(quote.Text,StringComparison.Ordinal);
         _passages = [new(number-1, offset, quote?.Text.Length ?? 0)];
