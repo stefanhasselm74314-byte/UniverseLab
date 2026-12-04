@@ -26,6 +26,14 @@ public sealed class MainWindow : Form
     private List<VisibleMessage> _currentMessages = [];
     private ArchiveEntry? _current;
     private bool _busy;
+    private string _submittedQuery = "";
+    private List<ArchiveSearch.Passage> _passages = [];
+    private int _passageIndex;
+    private bool _wholeChat;
+    private readonly FlowLayoutPanel _navigation = new();
+    private readonly Button _previous;
+    private readonly Button _next;
+    private readonly Button _toggleView;
 
     private sealed record ChatRow(ArchiveEntry Entry)
     {
@@ -40,7 +48,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.4.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.5.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -156,6 +164,20 @@ public sealed class MainWindow : Form
         if (store is AndroidFullBackup archive)
             readerBottom.Controls.Add(CreateButton("Altversionen", (_, _) => ShowVersions(archive)));
         readerBottom.AutoScroll = true;
+        _navigation.Dock = DockStyle.Top;
+        _navigation.Height = 54;
+        _navigation.WrapContents = false;
+        _navigation.AutoScroll = true;
+        _navigation.Visible = false;
+        _previous = CreateButton("Zurück", (_,_) => ShowPassage(_passageIndex - 1));
+        _next = CreateButton("Weiter", (_,_) => ShowPassage(_passageIndex + 1));
+        _toggleView = CreateButton("Ganzer Chat", (_,_) => {
+            if (_wholeChat) ShowPassage(_passageIndex);
+            else { ShowWholeChat(); UpdateNavigation(); }
+        });
+        _navigation.Controls.AddRange([_previous,_next,_toggleView]);
+        _reader.Name = "Originaltext";
+        _reader.HideSelection = false;
         _reader.Dock = DockStyle.Fill;
         _reader.ReadOnly = true;
         _reader.BorderStyle = BorderStyle.None;
@@ -166,6 +188,7 @@ public sealed class MainWindow : Form
         _reader.WordWrap = true;
         _reader.DetectUrls = false;
         split.Panel2.Controls.Add(_reader);
+        split.Panel2.Controls.Add(_navigation);
         split.Panel2.Controls.Add(info);
         split.Panel2.Controls.Add(readerBottom);
 
@@ -207,6 +230,8 @@ public sealed class MainWindow : Form
         if (previousId != null)
             for (int i = 0; i < _list.Items.Count; i++)
                 if ((_list.Items[i] as ChatRow)?.Entry.Id == previousId) { _list.SelectedIndex = i; break; }
+        if (_searchResults != null && _list.Items.Count > 0 && _list.SelectedIndex < 0) _list.SelectedIndex = 0;
+        if (_list.SelectedIndex < 0) ShowSelected();
         SetStatus(_store is AndroidFullBackup backup
             ? $"{entries.Count} Chats angezeigt · {_store.Count} einschließlich Papierkorb · {backup.Versions} Altversionen im Vollbackup"
             : $"{entries.Count} Chats angezeigt · {_store.Count} lokal gespeichert");
@@ -214,6 +239,10 @@ public sealed class MainWindow : Form
 
     private void ShowSelected()
     {
+        _passages = [];
+        _passageIndex = 0;
+        _navigation.Visible = false;
+        _reader.Clear();
         if (_list.SelectedItem is not ChatRow row) { _current = null; _currentMessages = []; _reader.Clear(); _heading.Text = "Gespräch auswählen"; _subheading.Text = ""; return; }
         _current = row.Entry;
         _currentMessages = [];
@@ -221,15 +250,63 @@ public sealed class MainWindow : Form
         {
             _currentMessages = _store.Messages(row.Entry);
             _heading.Text = row.Entry.Title;
-            _subheading.Text = $"{row.Entry.Date}  ·  {_currentMessages.Count} sichtbare Beiträge  ·  {row.Entry.Id}";
-            var contents = ArchiveStore.Markdown(row.Entry, _currentMessages);
-            if (contents.Length > 2_000_000)
-                contents = contents[..2_000_000] + "\n\n[Anzeige auf 2 Mio. Zeichen begrenzt. Export enthält alle Beiträge.]";
-            _reader.Text = contents;
-            _reader.SelectionStart = 0;
-            _reader.ScrollToCaret();
+            if (_searchResults != null)
+            {
+                var locations = ArchiveSearch.Locate(_submittedQuery,row.Entry.Title,_currentMessages);
+                _passages = locations.Passages;
+                if (_passages.Count > 0)
+                {
+                    _navigation.Visible = true;
+                    ShowPassage(0);
+                    return;
+                }
+                ShowWholeChat();
+                _subheading.Text = locations.Title ? "Treffer im Titel · ganzer Chat" : "Im aktuellen Gesprächspfad wurde keine passende Textstelle gefunden.";
+                return;
+            }
+            ShowWholeChat();
         }
         catch (Exception exception) { ShowError("Gespräch nicht lesbar", exception); }
+    }
+
+    private void ShowWholeChat()
+    {
+        if (_current == null) return;
+        _wholeChat = true;
+        _subheading.Text = $"{_current.Date}  ·  {_currentMessages.Count} sichtbare Beiträge  ·  {_current.Id}";
+        var contents = ArchiveStore.Markdown(_current,_currentMessages);
+        if (contents.Length > 2_000_000)
+            contents = contents[..2_000_000] + "\n\n[Anzeige auf 2 Mio. Zeichen begrenzt. Export enthält alle Beiträge.]";
+        _reader.Text = contents;
+        _reader.Select(0,0);
+        _reader.ScrollToCaret();
+    }
+
+    private void ShowPassage(int index)
+    {
+        if (index < 0 || index >= _passages.Count) return;
+        _wholeChat = false;
+        _passageIndex = index;
+        var hit = _passages[index];
+        var message = _currentMessages[hit.Index];
+        _subheading.Text = $"Fundstelle {index + 1}/{_passages.Count} · Beitrag {hit.Index + 1}/{_currentMessages.Count} · {(message.Role == "user" ? "Nutzer" : "Assistent")}";
+        // RichEdit exposes LF offsets. Compute the selection against the displayed text.
+        string display = message.Body.Replace("\r\n","\n").Replace('\r','\n');
+        int offset = hit.Start;
+        for (int i = 1; i < hit.Start; i++)
+            if (message.Body[i-1] == '\r' && message.Body[i] == '\n') offset--;
+        _reader.Text = display;
+        _reader.Select(offset,hit.Length);
+        _reader.ScrollToCaret();
+        UpdateNavigation();
+    }
+
+    private void UpdateNavigation()
+    {
+        _previous.Enabled = !_busy && !_wholeChat && _passageIndex > 0;
+        _next.Enabled = !_busy && !_wholeChat && _passageIndex + 1 < _passages.Count;
+        _toggleView.Enabled = !_busy && _passages.Count > 0;
+        _toggleView.Text = _wholeChat ? "Zur Fundstelle" : "Ganzer Chat";
     }
 
     private void ChangeCategory(string category)
@@ -247,6 +324,7 @@ public sealed class MainWindow : Form
         _query.Enabled = !value;
         _category.Enabled = !value;
         _list.Enabled = !value;
+        UpdateNavigation();
     }
 
     private async Task ImportFiles()
@@ -309,6 +387,7 @@ public sealed class MainWindow : Form
         {
             _searchResults = await Task.Run(() => _store.SearchAsync(_store.Snapshot(), query,
                 _closing.Token));
+            _submittedQuery = query;
             PopulateList();
         }
         catch (OperationCanceledException) { SetStatus("Suche abgebrochen."); }

@@ -43,7 +43,7 @@ internal static class ArchiveSearch
             UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
     }
 
-    private static bool Contains(string text, string term, bool beginning, bool end)
+    private static int FirstMatch(string text, string term, bool beginning, bool end)
     {
         int position = 0;
         while ((position = text.IndexOf(term,position,StringComparison.OrdinalIgnoreCase)) >= 0)
@@ -52,10 +52,36 @@ internal static class ArchiveSearch
             bool leftKnown = beginning || position > 1 || (position == 1 && !char.IsLowSurrogate(text[0]));
             bool rightKnown = end || after < text.Length - 1 || (after == text.Length - 1 && !char.IsHighSurrogate(text[after]));
             if (leftKnown && rightKnown && (position == 0 || !WordAt(text,position-1)) && (after == text.Length || !WordAt(text,after)))
-                return true;
+                return position;
             position++;
         }
-        return false;
+        return -1;
+    }
+
+    private static bool Contains(string text,string term,bool beginning,bool end) =>
+        FirstMatch(text,term,beginning,end) >= 0;
+
+    internal sealed record Passage(int Index,int Start,int Length);
+
+    internal static (bool Title,List<Passage> Passages) Locate(string query,string title,List<VisibleMessage> messages)
+    {
+        var terms = Parse(query);
+        bool inTitle = terms.Any(t => Contains(title,t.Text,true,true));
+        var bodyTerms = terms.Where(t => !t.TitleOnly).ToList();
+        List<Passage> hits = [];
+        if (bodyTerms.Count == 0) return (inTitle,hits);
+        for (int i = 0; i < messages.Count; i++)
+        {
+            int best = int.MaxValue, length = 0;
+            foreach (var term in bodyTerms)
+            {
+                int start = FirstMatch(messages[i].Body,term.Text,true,true);
+                if (start >= 0 && (start < best || start == best && term.Text.Length > length))
+                { best = start; length = term.Text.Length; }
+            }
+            if (length > 0) hits.Add(new(i,best,length));
+        }
+        return (inTitle,hits);
     }
 
     internal static async Task<List<ArchiveEntry>> Find(IEnumerable<ArchiveEntry> entries, string query,

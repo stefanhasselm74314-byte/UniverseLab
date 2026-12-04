@@ -1,4 +1,4 @@
-# UniverseLab ChatArchiv für Windows x64 · 0.4.0
+# UniverseLab ChatArchiv für Windows x64 · 0.5.0
 
 Das ZIP in einen Ordner entpacken und UniverseLab.ChatArchiv.Win11.exe öffnen. Die EXE enthält die .NET-Laufzeit. Der getestete Build ist für Windows x64 bestimmt.
 
@@ -13,6 +13,8 @@ Für reguläre ChatGPT-Exporte **JSON / ZIP importieren** verwenden. Das Windows
 ## Volltext suchen
 
 Im Suchfeld die Eingabe mit Enter bestätigen. Einzelne Wörter gelten als Alternativen. `Hyperzeit Gravitation` oder `Hyperzeit ODER Gravitation` findet Chats mit mindestens einem der beiden Wörter. `"radiale Constraints"` findet die zusammenhängende Wortfolge. Mit `titel:"UniverseLab Tagesmonitor"` wird nur der Titel durchsucht. Groß- und Kleinschreibung spielen keine Rolle. Treffer mit mehr verschiedenen erfüllten Suchbedingungen stehen vorne. Bei Gleichstand bleibt die Reihenfolge der Archivliste erhalten. Ein leeres Suchfeld mit Enter setzt die Suche zurück.
+
+Beim Öffnen eines Suchergebnisses zeigt das Lesefenster den ersten passenden sichtbaren Beitrag und markiert die früheste passende Stelle. **Weiter** und **Zurück** wechseln zwischen passenden Beiträgen dieses Chats. **Ganzer Chat** öffnet die Gesprächsansicht. **Zur Fundstelle** führt zum zuletzt gelesenen Treffer zurück. Bei reinen Titeltreffern erscheint direkt der ganze Chat.
 
 ## Projektübersicht
 

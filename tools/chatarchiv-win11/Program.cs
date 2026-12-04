@@ -13,10 +13,21 @@ internal static class Program
             string temp=Path.Combine(Path.GetTempPath(),"ChatArchiv-Fenstertest-"+Guid.NewGuid().ToString("N"));
             try
             {
-                using var main=new MainWindow(new ArchiveStore(temp));
+                var store = new ArchiveStore(temp);
+                string source = Path.Combine(temp,"conversations-ui.json");
+                File.WriteAllText(source, """
+                    [{"id":"ui","title":"Modellbericht","current_node":"c","mapping":{
+                      "a":{"message":{"author":{"role":"user"},"content":{"content_type":"text","parts":["Erster Beitrag"]}}},
+                      "b":{"parent":"a","message":{"author":{"role":"assistant"},"content":{"content_type":"text","parts":["Prüfung\r\nErster Zielpunkt hier."]}}},
+                      "c":{"parent":"b","message":{"author":{"role":"user"},"content":{"content_type":"text","parts":["Zweiter ZIELPUNKT hier."]}}}
+                    }}]
+                    """);
+                Task.Run(() => store.ImportAsync([source])).GetAwaiter().GetResult();
+                using var main=new MainWindow(store);
                 main.Show();
                 Application.DoEvents();
                 if (!main.Visible || !main.IsHandleCreated) return 1;
+                if (!CheckNavigation(main)) return 1;
                 var row = ProjectAtlas.Summarize(new ArchiveEntry { Id="a", Title="Hyperzeit" },
                     [new VisibleMessage("user","Korrektur: Die Zeitangabe wurde angepasst.",0)],null,default);
                 var other = ProjectAtlas.Summarize(new ArchiveEntry { Id="b", Title="Speiseplan" },
@@ -43,5 +54,38 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.Run(new MainWindow());
         return 0;
+    }
+
+    private static bool CheckNavigation(MainWindow main)
+    {
+        IEnumerable<Control> Descendants(Control c) => c.Controls.Cast<Control>()
+            .SelectMany(child => Descendants(child).Prepend(child));
+        Button ButtonWith(string label) => Descendants(main).OfType<Button>().Single(b => b.Text == label);
+        var query = Descendants(main).OfType<TextBox>().Single();
+        var reader = (RichTextBox)main.Controls.Find("Originaltext",true).Single();
+        void Submit(string text)
+        {
+            query.Text = text;
+            ButtonWith("Volltext suchen").PerformClick();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!query.Enabled && timer.Elapsed < TimeSpan.FromSeconds(10))
+            { Application.DoEvents(); Thread.Sleep(10); }
+            if (!query.Enabled) throw new TimeoutException("Suche im Fenstertest");
+        }
+
+        Submit("Zielpunkt");
+        if (reader.SelectedText != "Zielpunkt" || !reader.Text.Contains("Erster Zielpunkt") || ButtonWith("Zurück").Enabled) return false;
+        ButtonWith("Weiter").PerformClick();
+        if (reader.SelectedText != "ZIELPUNKT" || ButtonWith("Weiter").Enabled) return false;
+        ButtonWith("Ganzer Chat").PerformClick();
+        if (!reader.Text.Contains("Erster Beitrag")) return false;
+        ButtonWith("Zur Fundstelle").PerformClick();
+        if (reader.SelectedText != "ZIELPUNKT") return false;
+        ButtonWith("Zurück").PerformClick();
+        if (reader.SelectedText != "Zielpunkt") return false;
+        Submit("titel:Modellbericht");
+        if (!reader.Text.Contains("Erster Beitrag") || ButtonWith("Weiter").Visible) return false;
+        Submit("Unauffindbar");
+        return reader.Text.Length == 0 && !ButtonWith("Weiter").Visible;
     }
 }

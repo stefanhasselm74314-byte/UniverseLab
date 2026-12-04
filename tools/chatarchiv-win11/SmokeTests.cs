@@ -70,6 +70,14 @@ internal static class SmokeTests
         var results = await store.SearchAsync(store.Snapshot(), "Nullmode", CancellationToken.None);
         Assert(results.Count == 1, "full text search");
         await TestQueryForms(store,entry);
+        var locations = ArchiveSearch.Locate("titel:Test \"Die Nullmode\" Nullmode",entry.Title,messages);
+        Assert(locations.Title && locations.Passages.Count == 1 && locations.Passages[0].Index == 1,"title and original contribution");
+        var location = locations.Passages[0];
+        Assert(messages[1].Body.Substring(location.Start,location.Length)=="Die Nullmode","earliest quote match");
+        Assert(ArchiveSearch.Locate("titel:Nullmode","Nullmode",messages).Passages.Count==0,"title-only skips body");
+        string late = new string('x',2_000_010)+" Ziel";
+        var lateHit = ArchiveSearch.Locate("Ziel","Andere",[new("user",late,0)]).Passages.Single();
+        Assert(lateHit.Start==late.Length-4,"seek beyond whole-chat display limit");
         await TestSearchRankingAndBoundaries();
         // Simulate older/damaged index sets while keeping the original chat available.
         var indexFile = Directory.GetFiles(Path.Combine(root,"private","conversations"),"*.search").Single();
