@@ -79,6 +79,7 @@ internal static class SmokeTests
         var lateHit = ArchiveSearch.Locate("Ziel","Andere",[new("user",late,0)]).Passages.Single();
         Assert(lateHit.Start==late.Length-4,"seek beyond whole-chat display limit");
         TestSources();
+        TestVerification(store,entry);
         await TestSearchRankingAndBoundaries();
         // Simulate older/damaged index sets while keeping the original chat available.
         var indexFile = Directory.GetFiles(Path.Combine(root,"private","conversations"),"*.search").Single();
@@ -136,6 +137,7 @@ internal static class SmokeTests
         Assert(archive.OriginalJson(entry)==raw && archive.Messages(entry).Count==2,"original main version");
         Assert(archive.SearchAsync([entry],"Nullmode",default).Result.Count==1,"search without optional index");
         TestQueryForms(archive,entry).GetAwaiter().GetResult();
+        TestVerification(archive,entry);
         Assert(archive.Register.Single().Number==2 && archive.Register.Single().Stage=="HPVS","Android register");
         Assert(archive.VersionMessages(archive.HistoricalVersions(entry).Single(),entry.Id).Count==2,"old version");
         payload["conversations/"+stem+".search"] = string.Join("\n",archive.Messages(entry).Select(m=>m.Body)).ToLowerInvariant();
@@ -154,6 +156,27 @@ internal static class SmokeTests
             ("titel:Nullmode",false), ("TiTeL:„"+entry.Title+"“",true),
             ("interne Notiz",false), ("titel:\"\"",false), ("",true) })
             Assert((await store.SearchAsync([entry],query,default)).Any()==expected,"search form: "+query);
+    }
+
+    private static void TestVerification(IArchiveReader store, ArchiveEntry entry)
+    {
+        var messages = store.Messages(entry);
+        string citation = SourceContribution.Citation(entry,messages[1],1,messages.Count);
+        var source = SourceContribution.Parse(citation);
+        SourceContribution.Verification Check(SourceContribution.Reference r) => SourceContribution.Verify(store,r,default);
+        Assert(Check(source).Index==1 && Check(source).Original==messages[1].Body,"verify existing original");
+        Assert(Check(source with {Number=1}).Index==1,"relocated original");
+        Assert(Check(source with {ChatId="absent"}).Index<0 && Check(source with {Digest=new string('a',64)}).Index<0,"absent source or wrong digest");
+        Assert(Check(source with {Body=source.Body+" "}).Index<0 && Check(source with {Role="user"}).Index<0,"changed text or role rejected");
+        try { SourceContribution.Parse("Text ohne Beleg"); throw new Exception("missing header accepted"); }
+        catch (FormatException) { }
+        var many = new LongChat();
+        var other = many.Snapshot().Single();
+        var repeated = SourceContribution.Parse(SourceContribution.Citation(other,many.Messages(other)[1],1,351));
+        Assert(SourceContribution.Verify(many,repeated with {Number=1},default).Index<0,"ambiguous relocation rejected");
+        Assert(SourceContribution.Verify(many,repeated,default).Index==1,"duplicate at referenced position");
+        var crlf = SourceContribution.Parse(citation.Replace("\n","\r\n"));
+        Assert(crlf.ChatId==source.ChatId && Check(crlf).Index==1,"Windows header line endings");
     }
 
     private static void TestSources()

@@ -24,7 +24,7 @@ internal static class Program
                     """);
                 Task.Run(() => store.ImportAsync([source])).GetAwaiter().GetResult();
                 string copied = "";
-                using var main=new MainWindow(store, value => copied=value);
+                using var main=new MainWindow(store, value => copied=value, () => copied);
                 int exitCode = 1;
                 main.Shown += async (_,_) =>
                 {
@@ -110,6 +110,10 @@ internal static class Program
         await Submit("titel:Modellbericht");
         if (!reader.Text.Contains("Erster Beitrag") || ButtonWith("Weiter").Visible) return Fail("Titeltreffer");
         await Submit("Unauffindbar");
-        return reader.Text.Length == 0 && !ButtonWith("Weiter").Visible || Fail("leere Ergebnisliste");
+        if (reader.Text.Length != 0 || ButtonWith("Weiter").Visible) return Fail("leere Ergebnisliste");
+        ButtonWith("Beleg prüfen").PerformClick();
+        await main.CitationCompletion.WaitAsync(TimeSpan.FromSeconds(15));
+        return reader.Text.Contains("Erster Zielpunkt") && !reader.Text.Contains("Zweiter ZIELPUNKT") &&
+            Descendants(main).OfType<Label>().Any(l => l.Text.Contains("Belegtext und SHA-256 stimmen überein")) || Fail("Beleg erneut öffnen");
     }
 }

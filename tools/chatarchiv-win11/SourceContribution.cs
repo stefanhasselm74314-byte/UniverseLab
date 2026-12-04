@@ -9,9 +9,77 @@ internal static class SourceContribution
 
     internal static string Citation(ArchiveEntry chat, VisibleMessage message, int index, int count)
     {
-        string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(message.Body))).ToLowerInvariant();
+        string digest = TextHash(message.Body);
         return $"Chat: {chat.Title}\nChat-ID: {chat.Id}\nBeitrag: {index + 1} von {count}\nRolle: {Role(message)}\n"
             + $"SHA-256 (Beitragstext, UTF-8): {digest}\n\n{message.Body}";
+    }
+
+    private static string TextHash(string body) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+
+    internal sealed record Reference(string ChatId, int Number, string Role, string Digest, string Body);
+    internal sealed record Verification(int Index, string Status, string? Original = null);
+
+    internal static Reference Parse(string text)
+    {
+        const string invalid = "Kein vollständiger ChatArchiv-Beleg. Bitte zuerst „Beleg kopieren“ verwenden.";
+        int cursor = 0;
+        string Line()
+        {
+            int end = text.IndexOf('\n',cursor);
+            if (end < 0) throw new FormatException(invalid);
+            var line = text[cursor..end].TrimEnd('\r');
+            cursor = end + 1;
+            return line;
+        }
+        string Field(string line,string prefix) => line.StartsWith(prefix,StringComparison.Ordinal)
+            ? line[prefix.Length..] : throw new FormatException(invalid);
+
+        Field(Line(),"Chat: ");
+        string row = Line();
+        while (!row.StartsWith("Chat-ID: ",StringComparison.Ordinal)) row = Line(); // Older copies can have multiline titles.
+        string id = Field(row,"Chat-ID: ");
+        string[] position = Field(Line(),"Beitrag: ").Split(" von ",StringSplitOptions.None);
+        if (id.Length == 0 || position.Length != 2 || !int.TryParse(position[0],out int number) ||
+            !int.TryParse(position[1],out int count) || number < 1 || count < number) throw new FormatException(invalid);
+        string role = Field(Line(),"Rolle: ") switch {
+            "Nutzer" => "user", "Assistent" => "assistant", _ => throw new FormatException(invalid)
+        };
+        string digest = Field(Line(),"SHA-256 (Beitragstext, UTF-8): ");
+        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit) || Line().Length != 0)
+            throw new FormatException(invalid);
+        return new(id,number,role,digest.ToLowerInvariant(),text[cursor..]);
+    }
+
+    internal static Verification Verify(IArchiveReader store,Reference reference,CancellationToken cancel)
+    {
+        cancel.ThrowIfCancellationRequested();
+        var chat = store.Snapshot().FirstOrDefault(c => c.Id == reference.ChatId);
+        if (chat == null) return new(-1,"Die Chat-ID fehlt im geöffneten Archiv.");
+        var messages = store.Messages(chat);
+        bool Matches(int i) => messages[i].Role == reference.Role && TextHash(messages[i].Body) == reference.Digest;
+        int originalIndex = reference.Number-1;
+        int found = -1;
+        if (originalIndex < messages.Count && Matches(originalIndex)) found = originalIndex;
+        else
+        {
+            for (int i = 0; i < messages.Count; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (i == originalIndex || !Matches(i)) continue;
+                if (found >= 0) return new(-1,"Der Beitrag wurde verschoben und kommt mehrfach identisch vor. Die Zuordnung ist mehrdeutig.");
+                found = i;
+            }
+        }
+        if (found < 0) return new(-1,"Kein sichtbarer Beitrag dieses Chats stimmt in Rolle und SHA-256 mit dem Beleg überein.");
+        string body = messages[found].Body;
+        bool exact = body == reference.Body;
+        if (!exact && Display(body) != Display(reference.Body))
+            return new(-1,"Der kopierte Belegtext weicht vom geprüften Original ab.");
+        string status = found == originalIndex ? $"Beitrag {found+1} an der angegebenen Position gefunden."
+            : $"Beitrag eindeutig wiedergefunden · früher {reference.Number}, jetzt {found+1}.";
+        return new(found,status + (exact ? " Belegtext und SHA-256 stimmen überein."
+            : " SHA-256 des Originals stimmt. Im kopierten Text unterscheiden sich nur die Zeilenenden."), body);
     }
 
     private static string Display(string body) => body.Replace("\r\n","\n").Replace('\r','\n');

@@ -38,6 +38,8 @@ public sealed class MainWindow : Form
     private readonly Button _context;
     private readonly Button _cite;
     private readonly Action<string> _copyCitation;
+    private readonly Func<string> _readCitation;
+    internal Task CitationCompletion { get; private set; } = Task.CompletedTask;
     private bool _showContext;
     private bool _linkedSource;
 
@@ -48,14 +50,15 @@ public sealed class MainWindow : Form
 
     public MainWindow() : this(new ArchiveStore()) { }
 
-    internal MainWindow(IArchiveReader store, Action<string>? copyCitation = null)
+    internal MainWindow(IArchiveReader store, Action<string>? copyCitation = null, Func<string>? readCitation = null)
     {
         _store = store;
         _copyCitation = copyCitation ?? Clipboard.SetText;
+        _readCitation = readCitation ?? Clipboard.GetText;
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.6.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.7.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -87,6 +90,7 @@ public sealed class MainWindow : Form
         if (!backupView) toolbar.Controls.Add(CreateButton("JSON / ZIP importieren", async (_, _) => await ImportFiles()));
         if (!backupView) toolbar.Controls.Add(CreateButton("Ordner durchsuchen", async (_, _) => await ImportFolder()));
         toolbar.Controls.Add(CreateButton("Projektübersicht", async (_, _) => await OpenAtlas()));
+        toolbar.Controls.Add(CreateButton("Beleg prüfen", async (_,_) => await (CitationCompletion = OpenCitation())));
         toolbar.Controls.Add(CreateButton("Volltext suchen", async (_, _) => await (SearchCompletion = Search())));
         toolbar.Controls.Add(CreateButton("Forschungsnavigator", async (_, _) => await OpenNavigator()));
         toolbar.Controls.Add(CreateButton("Chat exportieren", (_, _) => ExportSelected()));
@@ -322,6 +326,24 @@ public sealed class MainWindow : Form
             SetStatus($"Beitrag {n + 1} mit Quellenangabe kopiert.");
         }
         catch (System.Runtime.InteropServices.ExternalException error) { ShowError("Zwischenablage nicht verfügbar",error); }
+    }
+
+    private async Task OpenCitation()
+    {
+        if (_busy) return;
+        MarkBusy(true);
+        try
+        {
+            var reference = SourceContribution.Parse(_readCitation());
+            SetStatus("Beleg wird im geöffneten Archiv geprüft …");
+            var verified = await Task.Run(() => SourceContribution.Verify(_store,reference,_closing.Token));
+            if (verified.Index < 0) { SetStatus(verified.Status); return; }
+            SelectSource(reference.ChatId,verified.Index+1,null,verified.Original,reference.Role,verified.Status);
+        }
+        catch (FormatException error) { SetStatus(error.Message); }
+        catch (OperationCanceledException) { SetStatus("Belegprüfung abgebrochen."); }
+        catch (Exception error) { ShowError("Belegprüfung fehlgeschlagen",error); }
+        finally { MarkBusy(false); }
     }
 
     private void UpdateNavigation()
@@ -604,7 +626,8 @@ public sealed class MainWindow : Form
 
     private void SelectById(string id, int number) => SelectSource(id, number, null);
 
-    private void SelectSource(string id, int number, AtlasPassage? quote)
+    private void SelectSource(string id, int number, AtlasPassage? quote, string? expectedBody = null,
+        string? expectedRole = null, string? verifiedStatus = null)
     {
         _searchResults = null;
         var item = _store.Snapshot().FirstOrDefault(e => e.Id == id);
@@ -617,11 +640,14 @@ public sealed class MainWindow : Form
         if (quote != null && (_current?.Id != id || !quote.Matches(_currentMessages)))
         { SetStatus("Die Quellfassung hat sich geändert. Bitte die Projektübersicht erneut öffnen."); return; }
         var message = _currentMessages[number-1];
+        if (expectedBody != null && (_current?.Id != id || message.Role != expectedRole || message.Body != expectedBody))
+        { SetStatus("Die Quelle hat sich während der Prüfung geändert. Bitte erneut prüfen."); return; }
         int offset = quote == null ? 0 : message.Body.IndexOf(quote.Text,StringComparison.Ordinal);
         _passages = [new(number-1, offset, quote?.Text.Length ?? 0)];
         _linkedSource = true;
         _navigation.Visible = true;
         ShowPassage(0);
+        if (verifiedStatus != null) SetStatus(verifiedStatus);
     }
 
     private void ShowError(string caption, Exception exception)
