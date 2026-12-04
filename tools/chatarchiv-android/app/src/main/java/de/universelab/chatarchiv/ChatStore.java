@@ -224,7 +224,7 @@ final class ChatStore {
 
     static File archiveRoot(Context context) {
         File root = context.getFilesDir();
-        return context.getPackageName().endsWith(".fullscanqa21") ? new File(root, "qa-archive") : root;
+        return context.getPackageName().endsWith(".atlasqa22") ? new File(root, "qa-archive") : root;
     }
 
     ChatStore(Context context) throws IOException {
@@ -1649,19 +1649,7 @@ final class ResearchRegister {
         JSONArray rows = new JSONArray();
         try {
             for (Record row : records.values()) rows.put(row.toJson());
-            JSONObject root = new JSONObject()
-                    .put("format", FORMAT).put("version", 1).put("entries", rows);
-            byte[] bytes = root.toString().getBytes(StandardCharsets.UTF_8);
-            if (bytes.length > MAX_JSON_BYTES)
-                throw new IOException("Forschungsregister überschreitet 16 MiB");
-            File pending = new File(file.getParentFile(), FILE_NAME + ".tmp");
-            Files.write(pending.toPath(), bytes);
-            try {
-                Files.move(pending.toPath(), file.toPath(),
-                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException unsupported) {
-                Files.move(pending.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
+            ProjectTags.storeRecords(file, rows);
         } catch (JSONException malformed) {
             throw new IOException("Registereintrag nicht serialisierbar", malformed);
         }

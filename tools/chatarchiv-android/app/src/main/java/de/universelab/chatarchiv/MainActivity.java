@@ -125,7 +125,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        if (getPackageName().endsWith(".fullscanqa21") && !ChatStore.archiveRoot(this).exists()) {
+        if (getPackageName().endsWith(".atlasqa22") && !ChatStore.archiveRoot(this).exists()) {
             showRestoreStart("Für die Forschungsprüfung wähle das ChatArchiv-Vollbackup deiner bisherigen App.");
             return;
         }
@@ -329,12 +329,14 @@ public final class MainActivity extends Activity {
         Ui.showFramedMenu(this, "Forschung", new String[]{
                 "Forschungsnavigator · Fundstellen prüfen",
                 "Forschungsregister · geprüfte Einträge",
-                "Chat-Übergabe · neuen Chat vorbereiten"
+                "Chat-Übergabe · neuen Chat vorbereiten",
+                "Projektübersicht · Themen und Kurzfassungen"
         }, "Schließen", (dialog, which) -> {
             if (which == 0) startActivity(new Intent(this, ResearchActivity.class));
             else if (which == 1)
                 startActivity(new Intent(this, ResearchActivity.ResearchRegisterActivity.class));
-            else startActivity(new Intent(this, HandoffActivity.class));
+            else if (which == 2) startActivity(new Intent(this, HandoffActivity.class));
+            else startActivity(new Intent(this, ProjectAtlasActivity.class));
         });
     }
 
@@ -1384,7 +1386,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == RESTORE_BACKUP) {
-            if (getPackageName().endsWith(".fullscanqa21") && data.getData() != null)
+            if (getPackageName().endsWith(".atlasqa22") && data.getData() != null)
                 restoreBackup(data.getData());
             return;
         }

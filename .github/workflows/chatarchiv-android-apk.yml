@@ -32,6 +32,7 @@ on:
       - app/chatarchiv-batch-tools-v0519
       - app/chatarchiv-restore-qa
       - app/chatarchiv-fullscan-qa
+      - app/chatarchiv-projektatlas-qa
     paths:
       - 'tools/chatarchiv-android/**'
       - '.github/workflows/chatarchiv-android-apk.yml'
