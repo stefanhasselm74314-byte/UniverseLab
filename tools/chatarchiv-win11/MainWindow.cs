@@ -26,6 +26,7 @@ public sealed class MainWindow : Form
     private List<VisibleMessage> _currentMessages = [];
     private ArchiveEntry? _current;
     private bool _busy;
+    internal Task SearchCompletion { get; private set; } = Task.CompletedTask;
     private string _submittedQuery = "";
     private List<ArchiveSearch.Passage> _passages = [];
     private int _passageIndex;
@@ -86,7 +87,7 @@ public sealed class MainWindow : Form
         if (!backupView) toolbar.Controls.Add(CreateButton("JSON / ZIP importieren", async (_, _) => await ImportFiles()));
         if (!backupView) toolbar.Controls.Add(CreateButton("Ordner durchsuchen", async (_, _) => await ImportFolder()));
         toolbar.Controls.Add(CreateButton("Projektübersicht", async (_, _) => await OpenAtlas()));
-        toolbar.Controls.Add(CreateButton("Volltext suchen", async (_, _) => await Search()));
+        toolbar.Controls.Add(CreateButton("Volltext suchen", async (_, _) => await (SearchCompletion = Search())));
         toolbar.Controls.Add(CreateButton("Forschungsnavigator", async (_, _) => await OpenNavigator()));
         toolbar.Controls.Add(CreateButton("Chat exportieren", (_, _) => ExportSelected()));
         if (!backupView) toolbar.Controls.Add(CreateButton("Archiv als ZIP sichern", async (_, _) => await Backup()));
@@ -115,7 +116,7 @@ public sealed class MainWindow : Form
         _query.PlaceholderText = "Wörter ODER · „Wortfolge“ · titel:Begriff";
         _query.KeyDown += async (_, args) =>
         {
-            if (args.KeyCode == Keys.Enter) { args.SuppressKeyPress = true; await Search(); }
+            if (args.KeyCode == Keys.Enter) { args.SuppressKeyPress = true; await (SearchCompletion = Search()); }
         };
         leftTop.Controls.Add(_query, 0, 0);
 

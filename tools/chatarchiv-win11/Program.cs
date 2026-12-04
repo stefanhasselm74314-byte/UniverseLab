@@ -25,27 +25,35 @@ internal static class Program
                 Task.Run(() => store.ImportAsync([source])).GetAwaiter().GetResult();
                 string copied = "";
                 using var main=new MainWindow(store, value => copied=value);
-                main.Show();
-                Application.DoEvents();
-                if (!main.Visible || !main.IsHandleCreated) return 1;
-                if (!CheckNavigation(main,() => copied)) return 1;
-                var row = ProjectAtlas.Summarize(new ArchiveEntry { Id="a", Title="Hyperzeit" },
-                    [new VisibleMessage("user","Korrektur: Die Zeitangabe wurde angepasst.",0)],null,default);
-                var other = ProjectAtlas.Summarize(new ArchiveEntry { Id="b", Title="Speiseplan" },
-                    [new VisibleMessage("user","Das Rezept wurde getestet.",0)],null,default);
-                using var atlas = new AtlasWindow([row,other],0);
-                atlas.Shown += (_,_) => atlas.BeginInvoke(new Action(() => {
-                    var filter=(ComboBox)atlas.Controls.Find("Themen",true).Single();
-                    var chats=(ListBox)atlas.Controls.Find("Chats",true).Single();
-                    filter.SelectedIndex=filter.FindStringExact("Küche (1)");
-                    if (chats.Items.Count!=1 || !ReferenceEquals(chats.SelectedItem,other)) { atlas.Close(); return; }
-                    var open=(Button)atlas.Controls.Find("Original",true).Single();
-                    if (open.Enabled) open.PerformClick(); else atlas.Close();
-                }));
-                if (atlas.ShowDialog(main)!=DialogResult.OK || atlas.Source is not { } target ||
-                    target.Chat.Chat.Id!="b" || target.Passage.Number!=1) return 1;
-                main.Close();
-                return 0;
+                int exitCode = 1;
+                main.Shown += async (_,_) =>
+                {
+                    try
+                    {
+                        if (!main.Visible || !main.IsHandleCreated) return;
+                        if (!await CheckNavigation(main,() => copied)) return;
+                        var row = ProjectAtlas.Summarize(new ArchiveEntry { Id="a", Title="Hyperzeit" },
+                            [new VisibleMessage("user","Korrektur: Die Zeitangabe wurde angepasst.",0)],null,default);
+                        var other = ProjectAtlas.Summarize(new ArchiveEntry { Id="b", Title="Speiseplan" },
+                            [new VisibleMessage("user","Das Rezept wurde getestet.",0)],null,default);
+                        using var atlas = new AtlasWindow([row,other],0);
+                        atlas.Shown += (_,_) => atlas.BeginInvoke(new Action(() => {
+                            var filter=(ComboBox)atlas.Controls.Find("Themen",true).Single();
+                            var chats=(ListBox)atlas.Controls.Find("Chats",true).Single();
+                            filter.SelectedIndex=filter.FindStringExact("Küche (1)");
+                            if (chats.Items.Count!=1 || !ReferenceEquals(chats.SelectedItem,other)) { atlas.Close(); return; }
+                            var open=(Button)atlas.Controls.Find("Original",true).Single();
+                            if (open.Enabled) open.PerformClick(); else atlas.Close();
+                        }));
+                        if (atlas.ShowDialog(main)!=DialogResult.OK || atlas.Source is not { } target ||
+                            target.Chat.Chat.Id!="b" || target.Passage.Number!=1) return;
+                        exitCode = 0;
+                    }
+                    catch (Exception error) { Console.Error.WriteLine(error); }
+                    finally { main.Close(); }
+                };
+                Application.Run(main);
+                return exitCode;
             }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
             finally { if (Directory.Exists(temp)) Directory.Delete(temp,true); }
@@ -58,7 +66,7 @@ internal static class Program
         return 0;
     }
 
-    private static bool CheckNavigation(MainWindow main, Func<string> copied)
+    private static async Task<bool> CheckNavigation(MainWindow main, Func<string> copied)
     {
         IEnumerable<Control> Descendants(Control c) => c.Controls.Cast<Control>()
             .SelectMany(child => Descendants(child).Prepend(child));
@@ -70,17 +78,14 @@ internal static class Program
             Console.Error.WriteLine($"Navigation: {stage}; Auswahl={reader.SelectedText}, Text={reader.Text}, Suchfeld={query.Text}, Status={string.Join(" | ",Descendants(main).OfType<Label>().Select(l=>l.Text))}");
             return false;
         }
-        void Submit(string text)
+        async Task Submit(string text)
         {
             query.Text = text;
             ButtonWith("Volltext suchen").PerformClick();
-            var timer = System.Diagnostics.Stopwatch.StartNew();
-            while (!query.Enabled && timer.Elapsed < TimeSpan.FromSeconds(10))
-            { Application.DoEvents(); Thread.Sleep(10); }
-            if (!query.Enabled) throw new TimeoutException("Suche im Fenstertest");
+            await main.SearchCompletion.WaitAsync(TimeSpan.FromSeconds(15));
         }
 
-        Submit("Zielpunkt");
+        await Submit("Zielpunkt");
         if (reader.SelectedText != "Zielpunkt") return Fail($"erste Markierung [{Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(reader.SelectedText))}]");
         if (!reader.Text.Contains("Erster Zielpunkt")) return Fail("erster Originaltext");
         var context = ButtonWith("Kontext zeigen");
@@ -102,9 +107,9 @@ internal static class Program
         if (reader.SelectedText != "ZIELPUNKT") return Fail("Fundstelle wieder öffnen");
         ButtonWith("Zurück").PerformClick();
         if (reader.SelectedText != "Zielpunkt") return Fail("zurück");
-        Submit("titel:Modellbericht");
+        await Submit("titel:Modellbericht");
         if (!reader.Text.Contains("Erster Beitrag") || ButtonWith("Weiter").Visible) return Fail("Titeltreffer");
-        Submit("Unauffindbar");
+        await Submit("Unauffindbar");
         return reader.Text.Length == 0 && !ButtonWith("Weiter").Visible || Fail("leere Ergebnisliste");
     }
 }
