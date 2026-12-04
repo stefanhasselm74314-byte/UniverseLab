@@ -36,8 +36,8 @@ jobs:
           # Start-Process -Wait -PassThru obtains its actual termination status.
           $test = Start-Process -FilePath "out/win11/UniverseLab.ChatArchiv.Win11.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
           if ($test.ExitCode -ne 0) { throw "Self-test failed: $($test.ExitCode)" }
-          $gui = Start-Process -FilePath "out/win11/UniverseLab.ChatArchiv.Win11.exe" -ArgumentList "--ui-test" -Wait -PassThru
-          if ($gui.ExitCode -ne 0) { throw "Window test failed: $($gui.ExitCode)" }
+          $gui = Start-Process -FilePath "out/win11/UniverseLab.ChatArchiv.Win11.exe" -ArgumentList "--ui-test" -Wait -PassThru -NoNewWindow -RedirectStandardError "$env:RUNNER_TEMP/window-test.log"
+          if ($gui.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP/window-test.log"; throw "Window test failed: $($gui.ExitCode)" }
       - name: Upload Windows 11 portable EXE
         uses: actions/upload-artifact@v4
         with:

@@ -46,6 +46,7 @@ internal static class Program
                 main.Close();
                 return 0;
             }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
             finally { if (Directory.Exists(temp)) Directory.Delete(temp,true); }
         }
         if (args.Contains("--self-test", StringComparer.OrdinalIgnoreCase))
@@ -63,6 +64,11 @@ internal static class Program
         Button ButtonWith(string label) => Descendants(main).OfType<Button>().Single(b => b.Text == label);
         var query = Descendants(main).OfType<TextBox>().Single();
         var reader = (RichTextBox)main.Controls.Find("Originaltext",true).Single();
+        bool Fail(string stage)
+        {
+            Console.Error.WriteLine($"Navigation: {stage}; Auswahl={reader.SelectedText}, Text={reader.Text}, Suchfeld={query.Text}, Status={string.Join(" | ",Descendants(main).OfType<Label>().Select(l=>l.Text))}");
+            return false;
+        }
         void Submit(string text)
         {
             query.Text = text;
@@ -74,18 +80,18 @@ internal static class Program
         }
 
         Submit("Zielpunkt");
-        if (reader.SelectedText != "Zielpunkt" || !reader.Text.Contains("Erster Zielpunkt") || ButtonWith("Zurück").Enabled) return false;
+        if (reader.SelectedText != "Zielpunkt" || !reader.Text.Contains("Erster Zielpunkt") || ButtonWith("Zurück").Enabled) return Fail("erster Treffer");
         ButtonWith("Weiter").PerformClick();
-        if (reader.SelectedText != "ZIELPUNKT" || ButtonWith("Weiter").Enabled) return false;
+        if (reader.SelectedText != "ZIELPUNKT" || ButtonWith("Weiter").Enabled) return Fail("zweiter Treffer");
         ButtonWith("Ganzer Chat").PerformClick();
-        if (!reader.Text.Contains("Erster Beitrag")) return false;
+        if (!reader.Text.Contains("Erster Beitrag")) return Fail("ganzer Chat");
         ButtonWith("Zur Fundstelle").PerformClick();
-        if (reader.SelectedText != "ZIELPUNKT") return false;
+        if (reader.SelectedText != "ZIELPUNKT") return Fail("Fundstelle wieder öffnen");
         ButtonWith("Zurück").PerformClick();
-        if (reader.SelectedText != "Zielpunkt") return false;
+        if (reader.SelectedText != "Zielpunkt") return Fail("zurück");
         Submit("titel:Modellbericht");
-        if (!reader.Text.Contains("Erster Beitrag") || ButtonWith("Weiter").Visible) return false;
+        if (!reader.Text.Contains("Erster Beitrag") || ButtonWith("Weiter").Visible) return Fail("Titeltreffer");
         Submit("Unauffindbar");
-        return reader.Text.Length == 0 && !ButtonWith("Weiter").Visible;
+        return reader.Text.Length == 0 && !ButtonWith("Weiter").Visible || Fail("leere Ergebnisliste");
     }
 }
