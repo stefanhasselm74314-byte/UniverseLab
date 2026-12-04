@@ -220,7 +220,18 @@ internal static class SmokeTests
         }
         var escaped = parser.ReadFields()!;
         Assert(escaped[2]=="'=Probe;.txt" && escaped[5]==diagnostic && parser.EndOfData,"CSV special characters");
-        try { await CitationReport.SaveAsync(paths[1],results,stamp,archive); throw new Exception("report replaced source"); }
+        string filteredReport = Path.Combine(root,"Unbestätigt.csv");
+        await CitationReport.SaveAsync(filteredReport,results,stamp,archive,onlyUnconfirmed:true);
+        using var filtered = new Microsoft.VisualBasic.FileIO.TextFieldParser(filteredReport);
+        filtered.SetDelimiters(";");
+        filtered.ReadFields();
+        foreach (int i in new[]{0,2,3})
+        {
+            var fields = filtered.ReadFields()!;
+            Assert(fields[3]==paths[i] && fields[4]=="Unbestätigt","filtered report rows and order");
+        }
+        Assert(filtered.EndOfData,"filtered report excludes confirmed sources");
+        try { await CitationReport.SaveAsync(paths[1],results,stamp,archive,onlyUnconfirmed:true); throw new Exception("report replaced source"); }
         catch (IOException) { Assert(await File.ReadAllTextAsync(paths[1])==text,"source remains intact"); }
         try { await SourceContribution.VerifyFiles(store,paths,new CancellationToken(true)); throw new Exception("cancelled batch completed"); }
         catch (OperationCanceledException) { }

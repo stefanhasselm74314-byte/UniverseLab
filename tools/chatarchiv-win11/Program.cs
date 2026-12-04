@@ -36,6 +36,17 @@ internal static class Program
                     try
                     {
                         if (!main.Visible || !main.IsHandleCreated) return;
+                        var toolbar = (FlowLayoutPanel)main.Controls.Find("Werkzeugleiste",true).Single();
+                        var savedSize = main.Size;
+                        foreach (int width in new[]{900,1280,1860})
+                        {
+                            main.Width = width;
+                            main.PerformLayout();
+                            toolbar.PerformLayout();
+                            if (toolbar.Controls.Cast<Control>().Any(c=>!toolbar.ClientRectangle.Contains(c.Bounds)))
+                                throw new Exception($"Werkzeugleiste bei Fensterbreite {width} abgeschnitten.");
+                        }
+                        main.Size = savedSize;
                         if (!await CheckNavigation(main,() => copied,beleg)) return;
                         batch = true;
                         if (!await CheckBatch(main)) return;
@@ -89,6 +100,13 @@ internal static class Program
                 list.Items[0].Selected = false;
                 list.Items[1].Selected = true;
                 if (!open.Enabled || list.Items[1].SubItems[1].Text != "Bestätigt") return;
+                var filter = (CheckBox)dialog.Controls.Find("NurUnbestaetigte",true).Single();
+                filter.Checked = true;
+                if (list.Items.Count != 1 || open.Enabled || list.Items[0].SubItems[1].Text != "Unbestätigt") return;
+                filter.Checked = false;
+                if (list.Items.Count != 2 || list.SelectedIndices.Count != 1 || list.SelectedIndices[0] != 0) return;
+                list.Items[0].Selected = false;
+                list.Items[1].Selected = true;
                 open.PerformClick();
                 selected = dialog.DialogResult == DialogResult.OK;
             }

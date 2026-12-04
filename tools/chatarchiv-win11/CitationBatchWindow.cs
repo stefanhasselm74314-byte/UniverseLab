@@ -21,13 +21,8 @@ internal sealed class CitationBatchWindow : Form
         var open = new Button { Name="Quelle", Dock=DockStyle.Bottom, Text="Originalbeitrag öffnen", Height=40, Enabled=false };
         var summary = new Label { Dock=DockStyle.Top, Height=35, Padding=new Padding(8),
             Text=$"{results.Count} Dateien geprüft · {results.Count(r=>r.Index>=0)} bestätigt · {results.Count(r=>r.Index<0)} ohne bestätigte Quelle" };
-        foreach (var row in results)
-        {
-            var item = new ListViewItem(Path.GetFileName(row.Path)) { Tag=row };
-            item.SubItems.Add(row.Index>=0 ? "Bestätigt" : "Unbestätigt");
-            item.SubItems.Add(row.Index>=0 ? (row.Index+1).ToString() : "–");
-            list.Items.Add(item);
-        }
+        var filter = new CheckBox { Name="NurUnbestaetigte", Text="Nur unbestätigte Belege",
+            Dock=DockStyle.Top, AutoSize=true, Padding=new Padding(8,2,8,2) };
         SourceContribution.FileResult? Selection() => list.SelectedItems.Count==1
             ? list.SelectedItems[0].Tag as SourceContribution.FileResult : null;
         list.SelectedIndexChanged += (_,_) => {
@@ -44,17 +39,49 @@ internal sealed class CitationBatchWindow : Form
         list.DoubleClick += (_,_) => OpenSource();
         open.Click += (_,_) => OpenSource();
         var save = new Button { Name="Bericht", Dock=DockStyle.Bottom, Text="Prüfbericht speichern (CSV)", Height=40 };
+        void RefreshRows()
+        {
+            var previous = Selection();
+            ListViewItem? selectedItem = null;
+            list.BeginUpdate();
+            try
+            {
+                list.Items.Clear();
+                foreach (var row in CitationReport.VisibleRows(results, filter.Checked))
+                {
+                    var item = new ListViewItem(Path.GetFileName(row.Path)) { Tag=row };
+                    item.SubItems.Add(row.Index>=0 ? "Bestätigt" : "Unbestätigt");
+                    item.SubItems.Add(row.Index>=0 ? (row.Index+1).ToString() : "–");
+                    list.Items.Add(item);
+                    if (ReferenceEquals(row, previous)) selectedItem = item;
+                }
+            }
+            finally { list.EndUpdate(); }
+            save.Text = filter.Checked ? "Unbestätigte Belege als CSV speichern" : "Prüfbericht speichern (CSV)";
+            save.Enabled = list.Items.Count > 0;
+            if (list.Items.Count == 0)
+            {
+                details.Text = "Keine unbestätigten Belege.";
+                open.Enabled = false;
+                return;
+            }
+            selectedItem ??= list.Items[0];
+            selectedItem.Selected = true;
+            selectedItem.Focused = true;
+            selectedItem.EnsureVisible();
+        }
+        filter.CheckedChanged += (_,_) => RefreshRows();
         bool saving = false;
         FormClosing += (_, e) => { if (saving) e.Cancel = true; };
         save.Click += async (_, _) => {
             using var picker = new SaveFileDialog { Filter="CSV-Datei (*.csv)|*.csv", DefaultExt="csv",
-                FileName=$"ChatArchiv_Belegpruefung_{checkedAt:yyyyMMdd_HHmmss}.csv" };
+                FileName=$"ChatArchiv_Belegpruefung{(filter.Checked ? "_Unbestaetigt" : "")}_{checkedAt:yyyyMMdd_HHmmss}.csv" };
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             saving = true;
             Enabled = false;
             try
             {
-                await CitationReport.SaveAsync(picker.FileName, results, checkedAt, archive);
+                await CitationReport.SaveAsync(picker.FileName, results, checkedAt, archive, filter.Checked);
                 details.Text = "Prüfbericht gespeichert" + Environment.NewLine + picker.FileName;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
@@ -63,8 +90,8 @@ internal sealed class CitationBatchWindow : Form
             }
             finally { saving = false; Enabled = true; }
         };
-        Controls.Add(list); Controls.Add(details); Controls.Add(open); Controls.Add(save); Controls.Add(summary);
+        Controls.Add(list); Controls.Add(details); Controls.Add(open); Controls.Add(save); Controls.Add(filter); Controls.Add(summary);
         AcceptButton = open;
-        Shown += (_,_) => { if (list.Items.Count>0) list.Items[0].Selected=true; };
+        Shown += (_,_) => RefreshRows();
     }
 }

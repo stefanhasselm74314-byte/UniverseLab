@@ -62,7 +62,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.10.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.11.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -71,21 +71,18 @@ public sealed class MainWindow : Form
         ForeColor = Foreground;
         Font = new Font("Segoe UI", 10f);
 
-        var top = new TableLayoutPanel { Dock = DockStyle.Top, Height = 110, ColumnCount = 1, BackColor = Background };
-        top.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-        top.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
         var title = new Label
         {
             Text = backupView ? "ChatArchiv  ·  Android-Vollbackup" : "UniverseLab  ·  ChatArchiv für Windows",
             Font = new Font("Segoe UI Semibold", 18), ForeColor = Foreground,
-            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(15, 0, 0, 0)
+            Dock = DockStyle.Top, Height = 48, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(15, 0, 0, 0)
         };
-        top.Controls.Add(title, 0, 0);
+
 
         var toolbar = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, AutoScroll = true,
-            WrapContents = false, Padding = new Padding(10, 3, 6, 3)
+            Name = "Werkzeugleiste", Dock = DockStyle.Top, FlowDirection = FlowDirection.LeftToRight,
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(10, 3, 6, 3)
         };
         if (store is AndroidFullBackup snapshot)
             toolbar.Controls.Add(CreateButton($"Forschungsregister ({snapshot.Register.Count})", (_, _) => ShowRegister(snapshot)));
@@ -103,7 +100,7 @@ public sealed class MainWindow : Form
         toolbar.Controls.Add(CreateButton("Forschungsnavigator", async (_, _) => await OpenNavigator()));
         toolbar.Controls.Add(CreateButton("Chat exportieren", (_, _) => ExportSelected()));
         if (!backupView) toolbar.Controls.Add(CreateButton("Archiv als ZIP sichern", async (_, _) => await Backup()));
-        top.Controls.Add(toolbar, 0, 1);
+
 
         var footer = new Panel { Dock = DockStyle.Bottom, Height = 35, BackColor = Panel };
         _status.Dock = DockStyle.Fill;
@@ -218,7 +215,8 @@ public sealed class MainWindow : Form
         split.Panel2.Controls.Add(readerBottom);
 
         Controls.Add(split);
-        Controls.Add(top);
+        Controls.Add(toolbar);
+        Controls.Add(title);
         Controls.Add(footer);
         SetStatus($"Lokal gespeichert: {_store.Count} Chats. Keine Anmeldung und keine Datenübertragung.");
         PopulateList();
@@ -270,7 +268,16 @@ public sealed class MainWindow : Form
         _showContext = false;
         _navigation.Visible = false;
         _reader.Clear();
-        if (_list.SelectedItem is not ChatRow row) { _current = null; _currentMessages = []; _reader.Clear(); _heading.Text = "Gespräch auswählen"; _subheading.Text = ""; return; }
+        if (_list.SelectedItem is not ChatRow row)
+        {
+            _current = null;
+            _currentMessages = [];
+            bool empty = _store.Count == 0 && _store is ArchiveStore;
+            _heading.Text = empty ? "Dein lokales Archiv ist leer" : "Gespräch auswählen";
+            _subheading.Text = empty ? "Handy-Sicherung: Android-Vollbackup öffnen" : "";
+            if (empty) _reader.Text = "Für einen ChatGPT-Export wähle oben „JSON / ZIP importieren“.";
+            return;
+        }
         _current = row.Entry;
         _currentMessages = [];
         try

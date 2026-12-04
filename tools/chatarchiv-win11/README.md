@@ -1,4 +1,4 @@
-# UniverseLab ChatArchiv für Windows x64 · 0.10.0
+# UniverseLab ChatArchiv für Windows x64 · 0.11.0
 
 Das ZIP in einen Ordner entpacken und UniverseLab.ChatArchiv.Win11.exe öffnen. Die EXE enthält die .NET-Laufzeit. Der getestete Build ist für Windows x64 bestimmt.
 
@@ -22,7 +22,7 @@ Mit **Beleg prüfen** liest die App einen vollständigen ChatArchiv-Beleg aus de
 
 Mit **Beleg speichern** legst du den angezeigten Beitrag mit seiner Quellenangabe als UTF-8-Textdatei ab. **Belegdatei prüfen** öffnet die Dateiauswahl und prüft diesen Beleg im aktuellen Archiv. Auch als UTF-8 gespeicherte vollständige Belege aus Version 0.6 oder 0.7 lassen sich so prüfen.
 
-Für eine Sammelprüfung unter **Belegdatei prüfen** mit Strg oder Umschalt mehrere TXT-Dateien auswählen. Die Liste zeigt zu jeder Datei Status und Beitragsnummer. Eine Zeile auswählen, um den vollständigen Dateipfad und das Prüfergebnis zu lesen. **Originalbeitrag öffnen** oder ein Doppelklick führt bei bestätigter Quelle zum Beitrag. Mit **Prüfbericht speichern (CSV)** exportierst du alle Zeilen in Auswahlreihenfolge. Der Bericht enthält Prüfzeitpunkt mit Zeitzone, Archivtyp, lokalen Dateipfad, Ergebnis und Prüfgrund. Chat-ID, Rolle und SHA-256 stammen aus den lesbaren Belegangaben. Die Beitragsnummer erscheint bei bestätigter Quelle. Der Export enthält keine Beitragstexte. In Excel bei Bedarf UTF-8 und Semikolon als Trennzeichen auswählen. Eine einzeln ausgewählte Datei öffnet bei erfolgreicher Prüfung weiterhin direkt die Fundstelle.
+Für eine Sammelprüfung unter **Belegdatei prüfen** mit Strg oder Umschalt mehrere TXT-Dateien auswählen. Die Liste zeigt zu jeder Datei Status und Beitragsnummer. Eine Zeile auswählen, um den vollständigen Dateipfad und das Prüfergebnis zu lesen. **Originalbeitrag öffnen** oder ein Doppelklick führt bei bestätigter Quelle zum Beitrag. Mit **Prüfbericht speichern (CSV)** exportierst du alle Zeilen in Auswahlreihenfolge. Aktiviere **Nur unbestätigte Belege**, um die Liste einzugrenzen. **Unbestätigte Belege als CSV speichern** schreibt die angezeigten Fälle in derselben Reihenfolge. Sind alle Quellen bestätigt, zeigt das Fenster dies an und deaktiviert den gefilterten Export. Der Bericht enthält Prüfzeitpunkt mit Zeitzone, Archivtyp, lokalen Dateipfad, Ergebnis und Prüfgrund. Chat-ID, Rolle und SHA-256 stammen aus den lesbaren Belegangaben. Die Beitragsnummer erscheint bei bestätigter Quelle. Der Export enthält keine Beitragstexte. In Excel bei Bedarf UTF-8 und Semikolon als Trennzeichen auswählen. Eine einzeln ausgewählte Datei öffnet bei erfolgreicher Prüfung weiterhin direkt die Fundstelle.
 
 ## Projektübersicht
 
