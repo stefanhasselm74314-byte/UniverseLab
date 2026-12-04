@@ -80,7 +80,9 @@ internal static class Program
         }
 
         Submit("Zielpunkt");
-        if (reader.SelectedText != "Zielpunkt" || !reader.Text.Contains("Erster Zielpunkt") || ButtonWith("Zurück").Enabled) return Fail("erster Treffer");
+        if (reader.SelectedText != "Zielpunkt") return Fail($"erste Markierung [{Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(reader.SelectedText))}]");
+        if (!reader.Text.Contains("Erster Zielpunkt")) return Fail("erster Originaltext");
+        if (ButtonWith("Zurück").Enabled) return Fail("Zurück am Anfang aktiv");
         ButtonWith("Weiter").PerformClick();
         if (reader.SelectedText != "ZIELPUNKT" || ButtonWith("Weiter").Enabled) return Fail("zweiter Treffer");
         ButtonWith("Ganzer Chat").PerformClick();

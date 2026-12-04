@@ -169,12 +169,12 @@ public sealed class MainWindow : Form
         _navigation.WrapContents = false;
         _navigation.AutoScroll = true;
         _navigation.Visible = false;
-        _previous = CreateButton("Zurück", (_,_) => ShowPassage(_passageIndex - 1));
-        _next = CreateButton("Weiter", (_,_) => ShowPassage(_passageIndex + 1));
+        _previous = CreateButton("Zurück", (_,_) => ShowPassage(_passageIndex - 1), managedByBusy: false);
+        _next = CreateButton("Weiter", (_,_) => ShowPassage(_passageIndex + 1), managedByBusy: false);
         _toggleView = CreateButton("Ganzer Chat", (_,_) => {
             if (_wholeChat) ShowPassage(_passageIndex);
             else { ShowWholeChat(); UpdateNavigation(); }
-        });
+        }, managedByBusy: false);
         _navigation.Controls.AddRange([_previous,_next,_toggleView]);
         _reader.Name = "Originaltext";
         _reader.HideSelection = false;
@@ -199,7 +199,7 @@ public sealed class MainWindow : Form
         PopulateList();
     }
 
-    private Button CreateButton(string text, EventHandler handler)
+    private Button CreateButton(string text, EventHandler handler, bool managedByBusy = true)
     {
         var button = new Button
         {
@@ -210,7 +210,7 @@ public sealed class MainWindow : Form
         button.FlatAppearance.BorderColor = Accent;
         button.FlatAppearance.BorderSize = 1;
         button.Click += handler;
-        _busyButtons.Add(button);
+        if (managedByBusy) _busyButtons.Add(button);
         return button;
     }
 
