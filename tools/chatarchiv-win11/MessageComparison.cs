@@ -97,9 +97,10 @@ internal sealed record MessageComparison(IReadOnlyList<VisibleMessage> Before, I
 
 internal sealed class MessageComparisonWindow : Form
 {
-    internal MessageComparisonWindow(string title, MessageComparison diff)
+    internal MessageComparisonWindow(ComparisonReport report)
     {
-        Text = "Sichtbare Beiträge vergleichen · " + title;
+        var diff = report.Diff;
+        Text = "Sichtbare Beiträge vergleichen · " + report.Entry.Title;
         StartPosition = FormStartPosition.CenterParent;
         Size = new Size(1080, 620);
         MinimumSize = new Size(680, 400);
@@ -145,6 +146,26 @@ internal sealed class MessageComparisonWindow : Form
         }
         else { MinimumSize = new Size(620,160); Size = new Size(740,180); }
         Controls.Add(heading);
+        var save = new Button { Dock=DockStyle.Bottom, Name="BerichtSpeichern", Text="Vergleichsbericht speichern (HTML)", Height=40 };
+        bool saving = false;
+        FormClosing += (_, e) => { if (saving) e.Cancel=true; };
+        save.Click += async (_,_) => {
+            using var picker = new SaveFileDialog { Filter="HTML-Bericht (*.html)|*.html", DefaultExt="html",
+                FileName=$"ChatArchiv_Vergleich_{DateTime.Now:yyyyMMdd_HHmmss}.html" };
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            saving = true;
+            save.Enabled = false;
+            try
+            {
+                await Task.Run(()=>report.Save(picker.FileName));
+                save.Text = "Bericht gespeichert · erneut speichern (HTML)";
+            }
+            catch (Exception error) { MessageBox.Show(this,error.Message,"Bericht konnte nicht gespeichert werden"); }
+            finally { saving=false; save.Enabled=true; }
+        };
+        Controls.Add(save);
+        // Dock the button before the fill panel so the reader ends above it.
+        save.SendToBack();
     }
 
     private static Panel Pane(string label, IReadOnlyList<VisibleMessage> messages, int start, int count)

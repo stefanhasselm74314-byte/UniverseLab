@@ -154,8 +154,36 @@ internal static class SmokeTests
         var coarse = MessageComparison.Compare(Enumerable.Repeat(x,300).ToArray(),Enumerable.Repeat(y,300).ToArray());
         Assert(coarse.Coarse && coarse.Sections.Single()==new ChangeSection(0,300,0,300),"bounded coarse view");
         TestSectionAlignment();
+        TestHtmlReport(root);
         var reversed = BackupComparison.Compare(b,a,default);
         Assert(reversed.Changes.Any(c=>c.After?.Id=="fixture-510" && c.Before==null),"reverse direction");
+    }
+
+    private static void TestHtmlReport(string root)
+    {
+        var before = new ArchiveEntry { Id="a&b",Title="Alt",Digest=new string('a',64) };
+        var after = new ArchiveEntry { Id="a&b",Title="Neu <X>",Digest=new string('b',64) };
+        VisibleMessage first = new("user","<script>alert(1)</script> & Ω",0);
+        VisibleMessage anchor = new("assistant","Gleicher privater Mittelteil",0);
+        VisibleMessage last = new("user","  Alt\n🪐",0);
+        var diff = MessageComparison.Compare([first,anchor,last],
+            [first with { Body="Ersatz" },anchor,last with { Body="Δτ < 1" }]);
+        var oldPath = Path.Combine(root,"a.zip");
+        var newPath = Path.Combine(root,"b.zip");
+        var report = new ComparisonReport(new(before,after,"Geändert"),oldPath,newPath,diff);
+        string file = Path.Combine(root,"Änderungen.html");
+        report.Save(file);
+        var doc = System.Xml.Linq.XDocument.Load(file,System.Xml.Linq.LoadOptions.PreserveWhitespace);
+        var bodies=doc.Descendants("p").Where(p=>(string?)p.Attribute("class")=="body").Select(p=>p.Value);
+        Assert(bodies.SequenceEqual(new[]{first.Body,"Ersatz",last.Body,"Δτ < 1"}),"HTML exports both sections with exact text");
+        Assert(doc.Descendants("section").Count()==2 && !doc.Descendants("script").Any() &&
+            doc.Descendants("h4").Last().Value=="Beitrag 3 · Nutzer","HTML numbering and escaped text");
+        Assert(doc.Descendants("dd").First().Value=="a&b" && !File.ReadAllText(file).Contains(root),"source identity without local paths");
+        (report with { Diff=MessageComparison.Compare([anchor],[anchor]) }).Save(file);
+        Assert(File.ReadAllText(file).Contains("stimmen überein") && !File.ReadAllText(file).Contains(anchor.Body),"unchanged report");
+        (report with { Diff=diff with { Coarse=true } }).Save(file);
+        Assert(File.ReadAllText(file).Contains("Grobvergleich"),"coarse report label");
+        try { report.Save(oldPath); throw new Exception("ZIP target accepted"); } catch (IOException) { }
     }
 
     private static void TestSectionAlignment()
