@@ -43,14 +43,14 @@ internal sealed record BackupComparison(List<ChatChange> Changes, int Added, int
 
 internal sealed class BackupComparisonWindow : Form
 {
-    internal BackupComparisonWindow(string baseline, string current, BackupComparison report)
+    internal BackupComparisonWindow(AndroidFullBackup baseline, AndroidFullBackup current, BackupComparison report)
     {
         Text = "Chatbestand vergleichen";
         StartPosition = FormStartPosition.CenterParent;
         Size = new Size(1080, 620);
         MinimumSize = new Size(680, 400);
         var heading = new Label { Dock=DockStyle.Top, AutoSize=true, Padding=new Padding(8),
-            Text=$"Ausgangssicherung: {baseline}\nGeöffnete Sicherung: {current}\n"
+            Text=$"Ausgangssicherung: {baseline.FilePath}\nGeöffnete Sicherung: {current.FilePath}\n"
                 + $"Hinzugekommen: {report.Added}   ·   Fehlen: {report.Missing}   ·   Geändert: {report.Changed}   ·   Unverändert: {report.Unchanged}" };
         var list = new ListView { Dock=DockStyle.Fill, View=View.Details, FullRowSelect=true,
             MultiSelect=false, HideSelection=false };
@@ -67,11 +67,33 @@ internal sealed class BackupComparisonWindow : Form
             var chat = (change.After ?? change.Before)!;
             list.Items.Add(new ListViewItem(new[]{change.Description,chat.Title,chat.Id}) { Tag=change });
         }
+        var compare = new Button { Dock=DockStyle.Bottom, Text="Sichtbare Beiträge vergleichen", Height=40, Enabled=false };
+        bool loading = false;
+        FormClosing += (_, e) => { if (loading) e.Cancel = true; };
+        compare.Click += async (_,_) => {
+            if (list.SelectedItems.Count != 1 || list.SelectedItems[0].Tag is not ChatChange row) return;
+            loading = true;
+            Enabled = false;
+            UseWaitCursor = true;
+            try
+            {
+                var diff = await Task.Run(() => MessageComparison.Compare(
+                    row.Before == null ? [] : baseline.Messages(row.Before),
+                    row.After == null ? [] : current.Messages(row.After)));
+                UseWaitCursor = false;
+                Enabled = true;
+                using var detail = new MessageComparisonWindow((row.After ?? row.Before)!.Title,diff);
+                detail.ShowDialog(this);
+            }
+            catch (Exception error) { MessageBox.Show(this,error.Message,"Beitragsvergleich fehlgeschlagen"); }
+            finally { UseWaitCursor = false; Enabled = true; loading = false; }
+        };
         list.SelectedIndexChanged += (_,_) => {
+            compare.Enabled = list.SelectedItems.Count == 1;
             if (list.SelectedItems.Count == 1 && list.SelectedItems[0].Tag is ChatChange change)
                 details.Lines = [change.Description, "Vorher: " + Version(change.Before), "Jetzt: " + Version(change.After)];
         };
-        Controls.Add(list); Controls.Add(details); Controls.Add(heading);
+        Controls.Add(list); Controls.Add(details); Controls.Add(compare); Controls.Add(heading);
         if (list.Items.Count == 0) details.Text = "Die geprüften Gesprächsfassungen, Archivtitel und Zuordnungen stimmen überein.";
         else Shown += (_,_) => list.Items[0].Selected = true;
     }

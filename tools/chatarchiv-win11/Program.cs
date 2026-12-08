@@ -51,6 +51,16 @@ internal static class Program
                         }
                         main.Size = savedSize;
                         if (!await CheckRecentBackup(main)) return;
+                        VisibleMessage first = new("user","Erster Text",0), second = new("assistant","Zweiter Text",0);
+                        using (var diff = new MessageComparisonWindow("Fenstertest",MessageComparison.Compare([first],[second with { Body="Neuer erster Text" },second])))
+                        {
+                            diff.Show(main);
+                            var selector = (ComboBox)diff.Controls.Find("JetztAuswahl",true).Single();
+                            selector.SelectedIndex = 1;
+                            if (selector.Items.Count != 2 || diff.Controls.Find("VorherText",true).Single().Text != first.Body ||
+                                diff.Controls.Find("JetztText",true).Single().Text != second.Body) return;
+                            diff.Close();
+                        }
                         if (!await CheckNavigation(main,() => copied,beleg)) return;
                         batch = true;
                         if (!await CheckBatch(main)) return;

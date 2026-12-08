@@ -65,7 +65,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.14.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.15.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -666,11 +666,9 @@ public sealed class MainWindow : Form
         SetStatus("Ausgangssicherung wird geprüft …");
         try
         {
-            var result = await Task.Run(() => {
-                using var baseline = AndroidFullBackup.Open(path, _closing.Token);
-                return BackupComparison.Compare(baseline, current, _closing.Token);
-            });
-            using var dialog = new BackupComparisonWindow(path, current.FilePath, result);
+            using var baseline = await Task.Run(() => AndroidFullBackup.Open(path, _closing.Token));
+            var result = await Task.Run(() => BackupComparison.Compare(baseline, current, _closing.Token));
+            using var dialog = new BackupComparisonWindow(baseline, current, result);
             dialog.ShowDialog(this);
             SetStatus($"Vergleich abgeschlossen · {result.Changes.Count} Chats mit Unterschieden");
         }

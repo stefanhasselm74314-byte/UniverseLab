@@ -133,6 +133,19 @@ internal static class SmokeTests
         Assert(Reason(0)=="Zuordnung geändert · Archivtitel geändert" && Reason(1)=="Gesprächs-JSON geändert","separate index and file differences");
         Assert(Reason(2)=="In den Papierkorb verschoben" && Reason(509)=="Aus dem Papierkorb zurückgeholt","category transitions");
         Assert(Reason(510)=="Fehlt im geöffneten Backup" && Reason(511)=="Hinzugekommen","direction");
+        var change = diff.Changes.Single(c=>c.After?.Id=="fixture-1");
+        var visible = MessageComparison.Compare(a.Messages(change.Before!),b.Messages(change.After!));
+        Assert(visible.BeforeSpan==1 && visible.AfterSpan==1 && visible.After[0].Body=="Geänderter Beitrag","changed visible text in verified archives");
+        VisibleMessage x = new("user","A",0), y = new("assistant","B",0), z = new("user","C",0);
+        var inserted = MessageComparison.Compare([x,z],[x,y,z]);
+        Assert(inserted.Prefix==1 && inserted.Suffix==1 && inserted.BeforeSpan==0 && inserted.AfterSpan==1,"insert in middle");
+        var removed = MessageComparison.Compare([x,y,z],[x,z]);
+        Assert(removed.BeforeSpan==1 && removed.AfterSpan==0 && removed.Suffix==1,"remove in middle");
+        var repeated = MessageComparison.Compare([x,x],[x]);
+        Assert(repeated.Prefix==1 && repeated.Suffix==0 && repeated.BeforeSpan==1,"repeated contribution without overlap");
+        Assert(MessageComparison.Compare([x],[x with { Created=1 }]).AfterSpan==0,"metadata only");
+        Assert(MessageComparison.Compare([x],[x with { Role="assistant" }]).AfterSpan==1,"role change");
+        Assert(MessageComparison.Compare([],[]).BeforeSpan==0,"empty chat");
         var reversed = BackupComparison.Compare(b,a,default);
         Assert(reversed.Changes.Any(c=>c.After?.Id=="fixture-510" && c.Before==null),"reverse direction");
     }
