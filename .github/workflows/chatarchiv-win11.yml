@@ -16,6 +16,7 @@ on:
       - app/chatarchiv-windows-v0110
       - app/chatarchiv-windows-v0120
       - app/chatarchiv-windows-v0130
+      - app/chatarchiv-windows-v0140
   pull_request:
     paths:
       - "tools/chatarchiv-win11/**"
@@ -49,7 +50,7 @@ jobs:
       - name: Upload Windows 11 portable EXE
         uses: actions/upload-artifact@v4
         with:
-          name: UniverseLab-ChatArchiv-Win-x64-v0.13.0
+          name: UniverseLab-ChatArchiv-Win-x64-v0.14.0
           path: out/win11/UniverseLab.ChatArchiv.Win11.exe
           if-no-files-found: error
           retention-days: 30

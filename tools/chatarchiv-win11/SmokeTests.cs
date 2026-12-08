@@ -42,6 +42,7 @@ internal static class SmokeTests
             """;
         await File.WriteAllTextAsync(export, json);
         TestFullBackup(root,json);
+        TestComparison(root);
         string profile = Path.Combine(root,"recent");
         var firstRun = new ArchiveStore(profile);
         Assert(firstRun.ReadRecentBackup() == null,"empty backup history");
@@ -117,7 +118,26 @@ internal static class SmokeTests
         Assert(restoration.Added == 1 && restored.Count == 1, "restore from backup");
     }
 
-    internal static void WriteInventoryFixture(string path)
+    private static void TestComparison(string root)
+    {
+        string first = Path.Combine(root,"Bestand-A.zip"), second = Path.Combine(root,"Bestand-B.zip");
+        WriteInventoryFixture(first);
+        WriteInventoryFixture(second, revised:true);
+        using var a = AndroidFullBackup.Open(first,default);
+        using var b = AndroidFullBackup.Open(second,default);
+        var same = BackupComparison.Compare(a,a,default);
+        Assert(same.Changes.Count==0 && same.Unchanged==511,"identical backup");
+        var diff = BackupComparison.Compare(a,b,default);
+        Assert(diff.Added==1 && diff.Missing==1 && diff.Changed==4 && diff.Unchanged==506,"equal totals with changed identities");
+        string Reason(int i) => diff.Changes.Single(c => (c.After??c.Before)!.Id==$"fixture-{i}").Description;
+        Assert(Reason(0)=="Zuordnung geändert · Archivtitel geändert" && Reason(1)=="Gesprächs-JSON geändert","separate index and file differences");
+        Assert(Reason(2)=="In den Papierkorb verschoben" && Reason(509)=="Aus dem Papierkorb zurückgeholt","category transitions");
+        Assert(Reason(510)=="Fehlt im geöffneten Backup" && Reason(511)=="Hinzugekommen","direction");
+        var reversed = BackupComparison.Compare(b,a,default);
+        Assert(reversed.Changes.Any(c=>c.After?.Id=="fixture-510" && c.Before==null),"reverse direction");
+    }
+
+    internal static void WriteInventoryFixture(string path, bool revised = false)
     {
         using var zip = ZipFile.Open(path,ZipArchiveMode.Create);
         var files = new List<object>();
@@ -131,15 +151,16 @@ internal static class SmokeTests
         }
         for (int i = 0; i < 511; i++)
         {
-            string id = $"fixture-{i}";
+            string id = $"fixture-{(revised && i == 510 ? 511 : i)}";
             string file = Digest(System.Text.Encoding.UTF8.GetBytes(id)) + ".json";
             string category = i switch { <68 => "projekt", <509 => "andere", 509 => "papierkorb", _ => "loeschung-ausstehend" };
+            if (revised) category = i switch { 0 => "andere", 2 => "papierkorb", 509 => "projekt", _ => category };
             string title = $"Testgespräch {i}";
             var conversation = new {id, title, current_node="n", mapping=new {n=new {message=new {
-                author=new {role="user"}, content=new {content_type="text",parts=new[]{"Testbeitrag"}}
+                author=new {role="user"}, content=new {content_type="text",parts=new[]{revised && i==1 ? "Geänderter Beitrag" : "Testbeitrag"}}
             }}}};
             Add("conversations/"+file,JsonSerializer.SerializeToUtf8Bytes(conversation));
-            index.Add(new {id,title,file,category});
+            index.Add(new {id,title=revised && i==0 ? "Umbenannt" : title,file,category});
         }
         Add("index.json",JsonSerializer.SerializeToUtf8Bytes(index));
         using var manifest = zip.CreateEntry("manifest.json").Open();

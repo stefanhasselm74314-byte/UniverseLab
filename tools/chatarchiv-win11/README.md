@@ -1,4 +1,4 @@
-# UniverseLab ChatArchiv für Windows x64 · 0.13.0
+# UniverseLab ChatArchiv für Windows x64 · 0.14.0
 
 Das ZIP in einen Ordner entpacken und UniverseLab.ChatArchiv.Win11.exe öffnen. Die EXE enthält die .NET-Laufzeit. Der getestete Build ist für Windows x64 bestimmt.
 
@@ -7,6 +7,8 @@ Das ZIP in einen Ordner entpacken und UniverseLab.ChatArchiv.Win11.exe öffnen. 
 Auf dem Smartphone unter **Werkzeuge → Vollbackup mit Papierkorb, Altversionen und Register** eine Sicherung erstellen. Die ZIP-Datei auf den PC kopieren. In der Windows-App **Android-Vollbackup öffnen** wählen und die gepackte Datei auswählen. Die App prüft die SHA-256-Werte und Bestandszahlen. Sie öffnet das Backup in einem eigenen Lesefenster. Das lokale Arbeitsarchiv ist im Hauptfenster erreichbar. Nach erfolgreicher Prüfung erscheint dort **Letztes Vollbackup öffnen**. Windows merkt sich dafür den Dateipfad im lokalen Benutzerprofil. Beim erneuten Öffnen wird die ZIP wieder geprüft. Hast du die ZIP verschoben, kannst du ihren neuen Speicherort wählen.
 
 Die Bestandsübersicht unter der Werkzeugleiste zeigt die aktiven Chats mit Aufteilung in UniverseLab und weitere Chats. Eine zweite Zeile zählt Papierkorb, Altversionen und Registereinträge. Bei einer Suche oder einem Kategorienwechsel bleibt der Gesamtbestand der geöffneten Sicherung sichtbar. Die Statuszeile zählt die aktuell angezeigten Gespräche. **Forschungsregister** zeigt übernommene Notizen und Stufen mit Sprung zur Quelle. **Altversionen** zeigt historische Fassungen des ausgewählten Chats. Den **Forschungsnavigator** auf UniverseLab oder alle aktiven Chats einstellen. Die Vollprüfung berücksichtigt den ganzen sichtbaren aktiven Gesprächspfad und verwendet die lokalen Windows-Erkennungsregeln. Die Schnellprüfung untersucht die letzten 350 Beiträge. Android und Windows können wegen unterschiedlicher Regeln verschiedene Trefferzahlen liefern. Unter Windows steht AICore nicht zur Verfügung.
+
+Für einen **Backupvergleich** zuerst die neuere ZIP öffnen und dann **Mit älterem Backup vergleichen** wählen. Beide Dateien werden beim Öffnen geprüft. Der Vergleich ordnet Chats anhand ihrer ID zu und zeigt fehlende und hinzugekommene Einträge sowie Änderungen an Archivtitel, Kategorie und SHA-256 der vollständigen Gesprächs-JSON. Mehrere Änderungen desselben Chats zählen einmal. Eine abweichende JSON kann auch durch Metadaten oder Formatierung entstehen. Altversionen, Registereinträge und Projekttags sind vom Vergleich ausgenommen.
 
 Für reguläre ChatGPT-Exporte **JSON / ZIP importieren** verwenden. Das Windows-Arbeitsarchiv liegt im Benutzerprofil. Sein ZIP-Export enthält aktive Hauptfassungen und Kategorien. Forschungsregister und Altversionen aus einem Android-Vollbackup lassen sich im Lesefenster prüfen. Die Original-ZIP bleibt die vollständige Sicherung.
 

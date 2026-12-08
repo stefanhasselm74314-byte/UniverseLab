@@ -65,7 +65,7 @@ public sealed class MainWindow : Form
         bool backupView = store is AndroidFullBackup;
         FormClosing += (_, e) => { if (_busy) { _closing.Cancel(); e.Cancel = true; SetStatus("Vorgang wird beendet …"); } };
         FormClosed += (_, _) => _closing.Dispose();
-        Text = "UniverseLab ChatArchiv – Windows x64 (0.13.0)";
+        Text = "UniverseLab ChatArchiv – Windows x64 (0.14.0)";
         if (backupView) Text += " · Android-Vollbackup";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(850, 580);
@@ -88,7 +88,10 @@ public sealed class MainWindow : Form
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(10, 3, 6, 3)
         };
         if (store is AndroidFullBackup snapshot)
+        {
             toolbar.Controls.Add(CreateButton($"Forschungsregister ({snapshot.Register.Count})", (_, _) => ShowRegister(snapshot)));
+            toolbar.Controls.Add(CreateButton("Mit älterem Backup vergleichen", async (_, _) => await CompareBackup(snapshot)));
+        }
         else if (store is ArchiveStore local)
         {
             _recentBackupPath = local.ReadRecentBackup();
@@ -651,6 +654,28 @@ public sealed class MainWindow : Form
         }
         catch (OperationCanceledException) { SetStatus("Öffnen abgebrochen."); }
         catch (Exception error) { ShowError("Vollbackup konnte nicht geöffnet werden", error); }
+        finally { MarkBusy(false); }
+    }
+
+    private async Task CompareBackup(AndroidFullBackup current)
+    {
+        if (_busy) return;
+        string? path = PickFullBackup("Älteres Android-Vollbackup als Ausgangssicherung wählen");
+        if (path == null) return;
+        MarkBusy(true);
+        SetStatus("Ausgangssicherung wird geprüft …");
+        try
+        {
+            var result = await Task.Run(() => {
+                using var baseline = AndroidFullBackup.Open(path, _closing.Token);
+                return BackupComparison.Compare(baseline, current, _closing.Token);
+            });
+            using var dialog = new BackupComparisonWindow(path, current.FilePath, result);
+            dialog.ShowDialog(this);
+            SetStatus($"Vergleich abgeschlossen · {result.Changes.Count} Chats mit Unterschieden");
+        }
+        catch (OperationCanceledException) { SetStatus("Vergleich abgebrochen."); }
+        catch (Exception error) { ShowError("Backupvergleich fehlgeschlagen", error); }
         finally { MarkBusy(false); }
     }
 

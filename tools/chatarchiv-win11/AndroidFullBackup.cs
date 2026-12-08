@@ -32,13 +32,18 @@ internal sealed class AndroidFullBackup : IArchiveReader, IDisposable
     internal int OtherCount => ActiveCount - ProjectCount;
     internal int Versions { get; private set; }
     private static readonly Regex PayloadName = new(@"\A(index\.json|research-register\.json|conversations/[a-f0-9]{64}\.(json|search)|conversation-versions/[a-f0-9]{64}-[a-f0-9]{64}\.json)\z");
-    private AndroidFullBackup(ZipArchive zip) => this.zip = zip;
+    internal string FilePath { get; }
+    private AndroidFullBackup(ZipArchive zip, string path)
+    {
+        this.zip = zip;
+        FilePath = path;
+    }
     public void Dispose() => zip.Dispose();
     public int Count => chats.Count;
 
     internal static AndroidFullBackup Open(string path, CancellationToken token, Action<int,int>? progress = null)
     {
-        var archive = new AndroidFullBackup(ZipFile.OpenRead(path));
+        var archive = new AndroidFullBackup(ZipFile.OpenRead(path), path);
         try { archive.Verify(token, progress); return archive; }
         catch { archive.Dispose(); throw; }
     }
