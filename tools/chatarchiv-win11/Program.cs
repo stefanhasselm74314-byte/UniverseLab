@@ -51,6 +51,16 @@ internal static class Program
                         }
                         main.Size = savedSize;
                         if (!await CheckRecentBackup(main)) return;
+                        using (var sample = AndroidFullBackup.Open(backupPath,default))
+                        {
+                            string csv = Path.Combine(temp,"Vergleich-Fenstertest.csv");
+                            using var overview = new BackupComparisonWindow(sample,sample,BackupComparison.Compare(sample,sample,default),()=>csv);
+                            overview.Show(main);
+                            ((Button)overview.Controls.Find("BestandCSV",true).Single()).PerformClick();
+                            await overview.ExportCompletion.WaitAsync(TimeSpan.FromSeconds(15));
+                            if (!File.ReadAllText(csv).Contains("Keine Unterschiede") || !overview.Enabled) return;
+                            overview.Close();
+                        }
                         VisibleMessage first = new("user","Erster Text",0), second = new("assistant","Zweiter Text",0);
                         ComparisonReport Report(MessageComparison delta) {
                             var chat = new ArchiveEntry { Id="gui-test",Title="Fenstertest" };

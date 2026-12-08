@@ -133,6 +133,7 @@ internal static class SmokeTests
         Assert(Reason(0)=="Zuordnung geändert · Archivtitel geändert" && Reason(1)=="Gesprächs-JSON geändert","separate index and file differences");
         Assert(Reason(2)=="In den Papierkorb verschoben" && Reason(509)=="Aus dem Papierkorb zurückgeholt","category transitions");
         Assert(Reason(510)=="Fehlt im geöffneten Backup" && Reason(511)=="Hinzugekommen","direction");
+        TestInventoryCsv(root,a,b,diff,same);
         var change = diff.Changes.Single(c=>c.After?.Id=="fixture-1");
         var visible = MessageComparison.Compare(a.Messages(change.Before!),b.Messages(change.After!));
         Assert(visible.BeforeSpan==1 && visible.AfterSpan==1 && visible.After[0].Body=="Geänderter Beitrag","changed visible text in verified archives");
@@ -157,6 +158,31 @@ internal static class SmokeTests
         TestHtmlReport(root);
         var reversed = BackupComparison.Compare(b,a,default);
         Assert(reversed.Changes.Any(c=>c.After?.Id=="fixture-510" && c.Before==null),"reverse direction");
+    }
+
+    private static void TestInventoryCsv(string root,AndroidFullBackup a,AndroidFullBackup b,BackupComparison diff,BackupComparison same)
+    {
+        string path = Path.Combine(root,"Bestandsvergleich.csv");
+        diff.SaveCsvAsync(path,a.FilePath,b.FilePath).GetAwaiter().GetResult();
+        var rows = new List<string[]>();
+        using (var parser = new Microsoft.VisualBasic.FileIO.TextFieldParser(path))
+        {
+            parser.SetDelimiters(";");
+            while (!parser.EndOfData) rows.Add(parser.ReadFields()!);
+        }
+        Assert(rows.Count==7 && rows.All(r=>r.Length==11),"one CSV row per affected chat");
+        var byId = rows.Skip(1).ToDictionary(r=>r[4]);
+        Assert(byId["fixture-0"][2]=="Geändert" && byId["fixture-0"][6]=="Umbenannt" &&
+            byId["fixture-0"][7]=="UniverseLab" && byId["fixture-0"][8]=="Weitere Chats","combined changes in one CSV row");
+        Assert(byId["fixture-1"][9]!=byId["fixture-1"][10] && byId["fixture-1"][9].Length==64,"verified record hashes");
+        Assert(byId["fixture-510"][2]=="Fehlt" && byId["fixture-510"][10]=="" &&
+            byId["fixture-511"][2]=="Hinzugekommen" && byId["fixture-511"][9]=="","missing-side CSV fields");
+        Assert(rows[1][0]==Path.GetFileName(a.FilePath) && rows[1][1]==Path.GetFileName(b.FilePath) &&
+            !File.ReadAllText(path).Contains("Geänderter Beitrag"),"source direction and metadata only");
+        same.SaveCsvAsync(path,a.FilePath,a.FilePath).GetAwaiter().GetResult();
+        Assert(File.ReadAllText(path).Contains("511 unveränderte Chats"),"identical backup CSV");
+        try { same.SaveCsvAsync(a.FilePath,a.FilePath,b.FilePath).GetAwaiter().GetResult(); throw new Exception("ZIP target accepted"); }
+        catch (IOException) { }
     }
 
     private static void TestHtmlReport(string root)

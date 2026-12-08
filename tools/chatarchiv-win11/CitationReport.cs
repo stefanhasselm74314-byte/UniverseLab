@@ -16,22 +16,29 @@ internal static class CitationReport
             StringComparison.OrdinalIgnoreCase)))
             throw new IOException("Bitte wähle für den Bericht eine andere Datei als die geprüften Belege.");
 
-        var csv = new StringBuilder("\uFEFF");
-        void Row(params string?[] fields)
-        {
-            csv.AppendJoin(';', fields.Select(Cell)).Append("\r\n");
-        }
-        Row("Prüfzeitpunkt", "Archivtyp", "Datei", "Dateipfad", "Ergebnis", "Prüfgrund",
+        var csv = new ExcelCsv();
+        csv.Row("Prüfzeitpunkt", "Archivtyp", "Datei", "Dateipfad", "Ergebnis", "Prüfgrund",
             "Chat-ID laut Beleg", "Bestätigte Beitragsnummer", "Rolle laut Beleg", "SHA-256 laut Beleg");
         string stamp = checkedAt.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
         foreach (var row in VisibleRows(results, onlyUnconfirmed))
         {
-            Row(stamp, archive, Path.GetFileName(row.Path), row.Path, row.Index >= 0 ? "Bestätigt" : "Unbestätigt",
+            csv.Row(stamp, archive, Path.GetFileName(row.Path), row.Path, row.Index >= 0 ? "Bestätigt" : "Unbestätigt",
                 row.Status, row.ChatId, row.Index >= 0 ? (row.Index + 1).ToString(CultureInfo.InvariantCulture) : "",
                 row.Role switch { "user" => "Nutzer", "assistant" => "Assistent", _ => "" }, row.Digest);
         }
-        return SourceContribution.SaveAsync(path, csv.ToString(), default);
+        return csv.SaveAsync(path);
     }
+
+}
+
+internal sealed class ExcelCsv
+{
+    private readonly StringBuilder contents = new("\uFEFF");
+
+    internal void Row(params string?[] fields) =>
+        contents.AppendJoin(';', fields.Select(Cell)).Append("\r\n");
+
+    internal Task SaveAsync(string path) => SourceContribution.SaveAsync(path, contents.ToString(), default);
 
     private static string Cell(string? value)
     {
