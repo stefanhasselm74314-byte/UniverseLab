@@ -1,7 +1,9 @@
 namespace UniverseLab.ChatArchiv.Win11;
 
+internal sealed record ChangeSection(int BeforeStart, int BeforeCount, int AfterStart, int AfterCount);
+
 internal sealed record MessageComparison(IReadOnlyList<VisibleMessage> Before, IReadOnlyList<VisibleMessage> After,
-    int Prefix, int Suffix)
+    int Prefix, int Suffix, IReadOnlyList<ChangeSection> Sections, bool Coarse)
 {
     internal int BeforeSpan => Before.Count - Prefix - Suffix;
     internal int AfterSpan => After.Count - Prefix - Suffix;
@@ -13,7 +15,83 @@ internal sealed record MessageComparison(IReadOnlyList<VisibleMessage> Before, I
         int prefix = 0, suffix = 0;
         while (prefix < limit && Same(before[prefix], after[prefix])) prefix++;
         while (suffix < limit - prefix && Same(before[^(suffix + 1)], after[^(suffix + 1)])) suffix++;
-        return new(before, after, prefix, suffix);
+        int n = before.Count - prefix - suffix, m = after.Count - prefix - suffix;
+        var whole = new ChangeSection(prefix,n,prefix,m);
+        if (n == 0 || m == 0)
+            return new(before,after,prefix,suffix,n == 0 && m == 0 ? [] : [whole],false);
+
+        // Bound Myers' edit-distance search. Sparse edits can be far apart in a long chat.
+        const int maxDistance = 256;
+        if (Math.Abs(n - m) <= maxDistance)
+        {
+            var keys = new Dictionary<(string Role,string Body),int>();
+            int[] Encode(IReadOnlyList<VisibleMessage> messages, int count)
+            {
+                var ids = new int[count];
+                for (int i = 0; i < count; i++)
+                {
+                    var msg = messages[prefix+i];
+                    var key = (msg.Role,msg.Body);
+                    if (!keys.TryGetValue(key,out int id)) keys.Add(key,id=keys.Count);
+                    ids[i] = id;
+                }
+                return ids;
+            }
+            var sections = Align(Encode(before,n),Encode(after,m),prefix,maxDistance);
+            if (sections != null) return new(before,after,prefix,suffix,sections,false);
+        }
+        return new(before,after,prefix,suffix,[whole],true);
+    }
+
+    private static List<ChangeSection>? Align(int[] a, int[] b, int offset, int budget)
+    {
+        int center = budget + 1;
+        var frontier = new int[2 * budget + 3];
+        var history = new List<int[]>();
+        for (int depth = 0; depth <= budget; depth++)
+        {
+            for (int k = -depth; k <= depth; k += 2)
+            {
+                int i = center + k;
+                bool down = k == -depth || (k != depth && frontier[i-1] < frontier[i+1]);
+                int x = down ? frontier[i+1] : frontier[i-1]+1;
+                int y = x-k;
+                while (x < a.Length && y < b.Length && a[x] == b[y]) { x++; y++; }
+                frontier[i] = x;
+                if (x == a.Length && y == b.Length)
+                    return BuildSections(history,a.Length,b.Length,offset,center);
+            }
+            history.Add((int[])frontier.Clone());
+        }
+        return null;
+    }
+
+    private static List<ChangeSection> BuildSections(List<int[]> history,int n,int m,int offset,int center)
+    {
+        // Recover each inserted/deleted element, then combine edits with no equal message between them.
+        var reversed = new List<ChangeSection>();
+        int x = n, y = m;
+        for (int depth = history.Count; depth > 0; depth--)
+        {
+            int k = x-y, i = center+k;
+            var previous = history[depth-1];
+            bool down = k == -depth || (k != depth && previous[i-1] < previous[i+1]);
+            int previousK = down ? k+1 : k-1;
+            x = previous[center+previousK];
+            y = x-previousK;
+            reversed.Add(new(offset+x,down ? 0 : 1,offset+y,down ? 1 : 0));
+        }
+        reversed.Reverse();
+        var result = new List<ChangeSection>();
+        foreach (var edit in reversed)
+        {
+            var last = result.LastOrDefault();
+            if (last != null && last.BeforeStart + last.BeforeCount == edit.BeforeStart &&
+                last.AfterStart + last.AfterCount == edit.AfterStart)
+                result[^1] = last with { BeforeCount=last.BeforeCount+edit.BeforeCount, AfterCount=last.AfterCount+edit.AfterCount };
+            else result.Add(edit);
+        }
+        return result;
     }
 }
 
@@ -29,7 +107,8 @@ internal sealed class MessageComparisonWindow : Form
             (0, 0) => "Reihenfolge, Rollen und Texte der sichtbaren Beiträge stimmen überein.",
             (0, _) => $"Hinzugekommene sichtbare Beiträge: {diff.AfterSpan}",
             (_, 0) => $"Entfallene sichtbare Beiträge: {diff.BeforeSpan}",
-            _ => $"Abweichender Abschnitt · vorher {diff.BeforeSpan} Beiträge · jetzt {diff.AfterSpan} Beiträge"
+            _ when diff.Coarse => "Grobvergleich: Viele Änderungen. Der angezeigte Bereich kann gleiche Beiträge enthalten.",
+            _ => $"Änderungsabschnitte: {diff.Sections.Count}"
         };
         var heading = new Label { Text=summary, Dock=DockStyle.Top, AutoSize=true, Padding=new Padding(8) };
         if (diff.BeforeSpan != 0 || diff.AfterSpan != 0)
@@ -38,9 +117,31 @@ internal sealed class MessageComparisonWindow : Form
             columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
             columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
             columns.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            columns.Controls.Add(Pane("Vorher",diff.Before,diff.Prefix,diff.BeforeSpan),0,0);
-            columns.Controls.Add(Pane("Jetzt",diff.After,diff.Prefix,diff.AfterSpan),1,0);
+            var sectionPicker = new ComboBox { Name="Abschnitte", Dock=DockStyle.Top,
+                DropDownStyle=ComboBoxStyle.DropDownList, AccessibleName="Änderungsabschnitt" };
+            string Range(int start,int count) => count switch {
+                0 => "–", 1 => (start+1).ToString(), _ => $"{start+1}–{start+count}" };
+            for (int i = 0; i < diff.Sections.Count; i++)
+            {
+                var part = diff.Sections[i];
+                sectionPicker.Items.Add($"{i+1} von {diff.Sections.Count} · Vorher {Range(part.BeforeStart,part.BeforeCount)} · Jetzt {Range(part.AfterStart,part.AfterCount)}");
+            }
+            sectionPicker.SelectedIndexChanged += (_,_) => {
+                if (sectionPicker.SelectedIndex < 0) return;
+                var part = diff.Sections[sectionPicker.SelectedIndex];
+                columns.SuspendLayout();
+                try
+                {
+                    while (columns.Controls.Count > 0) columns.Controls[0].Dispose();
+                    columns.Controls.Add(Pane("Vorher",diff.Before,part.BeforeStart,part.BeforeCount),0,0);
+                    columns.Controls.Add(Pane("Jetzt",diff.After,part.AfterStart,part.AfterCount),1,0);
+                }
+                finally { columns.ResumeLayout(); }
+            };
+            sectionPicker.SelectedIndex = 0;
             Controls.Add(columns);
+            if (diff.Sections.Count > 1) Controls.Add(sectionPicker);
+            else sectionPicker.Dispose();
         }
         else { MinimumSize = new Size(620,160); Size = new Size(740,180); }
         Controls.Add(heading);

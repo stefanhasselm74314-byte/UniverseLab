@@ -146,8 +146,42 @@ internal static class SmokeTests
         Assert(MessageComparison.Compare([x],[x with { Created=1 }]).AfterSpan==0,"metadata only");
         Assert(MessageComparison.Compare([x],[x with { Role="assistant" }]).AfterSpan==1,"role change");
         Assert(MessageComparison.Compare([],[]).BeforeSpan==0,"empty chat");
+        var longChat = Enumerable.Range(0,8000).Select(i=>x with { Body=i.ToString() }).ToArray();
+        var updated = (VisibleMessage[])longChat.Clone();
+        updated[2]=y; updated[^3]=z;
+        var far = MessageComparison.Compare(longChat,updated);
+        Assert(far.Sections.SequenceEqual(new[]{new ChangeSection(2,1,2,1),new ChangeSection(7997,1,7997,1)}),"two distant edits in long chat");
+        var coarse = MessageComparison.Compare(Enumerable.Repeat(x,300).ToArray(),Enumerable.Repeat(y,300).ToArray());
+        Assert(coarse.Coarse && coarse.Sections.Single()==new ChangeSection(0,300,0,300),"bounded coarse view");
+        TestSectionAlignment();
         var reversed = BackupComparison.Compare(b,a,default);
         Assert(reversed.Changes.Any(c=>c.After?.Id=="fixture-510" && c.Before==null),"reverse direction");
+    }
+
+    private static void TestSectionAlignment()
+    {
+        var random = new Random(1600);
+        VisibleMessage[] Sample() => Enumerable.Range(0,random.Next(15))
+            .Select(_=>new VisibleMessage("user",random.Next(4).ToString(),0)).ToArray();
+        for (int trial=0; trial<300; trial++)
+        {
+            var a=Sample(); var b=Sample(); var diff=MessageComparison.Compare(a,b);
+            var lcs=new int[a.Length+1,b.Length+1];
+            for(int i=1;i<=a.Length;i++)
+                for(int j=1;j<=b.Length;j++)
+                    lcs[i,j]=a[i-1]==b[j-1] ? 1+lcs[i-1,j-1] : Math.Max(lcs[i-1,j],lcs[i,j-1]);
+            int old=0,now=0,edits=0;
+            foreach(var part in diff.Sections)
+            {
+                Assert(part.BeforeStart>=old && part.AfterStart>=now &&
+                    a[old..part.BeforeStart].SequenceEqual(b[now..part.AfterStart]),"monotone matching gap");
+                old=part.BeforeStart+part.BeforeCount;
+                now=part.AfterStart+part.AfterCount;
+                edits+=part.BeforeCount+part.AfterCount;
+            }
+            Assert(!diff.Coarse && a[old..].SequenceEqual(b[now..]) &&
+                edits==a.Length+b.Length-2*lcs[a.Length,b.Length],"minimal alignment with repeated messages");
+        }
     }
 
     internal static void WriteInventoryFixture(string path, bool revised = false)

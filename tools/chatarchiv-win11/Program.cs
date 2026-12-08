@@ -61,6 +61,18 @@ internal static class Program
                                 diff.Controls.Find("JetztText",true).Single().Text != second.Body) return;
                             diff.Close();
                         }
+                        var anchor = first with { Body="Gleicher Mittelteil" };
+                        using (var diff = new MessageComparisonWindow("Zwei Änderungen",MessageComparison.Compare(
+                            [first,anchor,second],[first with { Body="Neu A" },anchor,second with { Body="Neu B" }])))
+                        {
+                            diff.Show(main);
+                            var sections = (ComboBox)diff.Controls.Find("Abschnitte",true).Single();
+                            if (sections.Items.Count!=2) return;
+                            sections.SelectedIndex=1;
+                            if (diff.Controls.Find("VorherText",true).Single().Text!=second.Body ||
+                                diff.Controls.Find("JetztText",true).Single().Text!="Neu B") return;
+                            diff.Close();
+                        }
                         if (!await CheckNavigation(main,() => copied,beleg)) return;
                         batch = true;
                         if (!await CheckBatch(main)) return;
