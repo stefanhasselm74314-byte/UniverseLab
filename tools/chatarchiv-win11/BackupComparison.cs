@@ -82,7 +82,7 @@ internal sealed class BackupComparisonWindow : Form
                     row.After == null ? [] : current.Messages(row.After)));
                 UseWaitCursor = false;
                 Enabled = true;
-                using var detail = new MessageComparisonWindow((row.After ?? row.Before)!.Title,diff);
+                using var detail = new MessageComparisonWindow(new ComparisonReport(row,baseline.FilePath,current.FilePath,diff));
                 detail.ShowDialog(this);
             }
             catch (Exception error) { MessageBox.Show(this,error.Message,"Beitragsvergleich fehlgeschlagen"); }

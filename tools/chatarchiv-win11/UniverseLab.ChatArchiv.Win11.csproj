@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>UniverseLab.ChatArchiv.Win11</AssemblyName>
     <RootNamespace>UniverseLab.ChatArchiv.Win11</RootNamespace>
-    <Version>0.16.0</Version>
+    <Version>0.17.0</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <PublishSingleFile>true</PublishSingleFile>

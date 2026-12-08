@@ -52,7 +52,11 @@ internal static class Program
                         main.Size = savedSize;
                         if (!await CheckRecentBackup(main)) return;
                         VisibleMessage first = new("user","Erster Text",0), second = new("assistant","Zweiter Text",0);
-                        using (var diff = new MessageComparisonWindow("Fenstertest",MessageComparison.Compare([first],[second with { Body="Neuer erster Text" },second])))
+                        ComparisonReport Report(MessageComparison delta) {
+                            var chat = new ArchiveEntry { Id="gui-test",Title="Fenstertest" };
+                            return new(new ChatChange(chat,chat,"Test"),backupPath,backupPath,delta);
+                        }
+                        using (var diff = new MessageComparisonWindow(Report(MessageComparison.Compare([first],[second with { Body="Neuer erster Text" },second]))))
                         {
                             diff.Show(main);
                             var selector = (ComboBox)diff.Controls.Find("JetztAuswahl",true).Single();
@@ -62,12 +66,13 @@ internal static class Program
                             diff.Close();
                         }
                         var anchor = first with { Body="Gleicher Mittelteil" };
-                        using (var diff = new MessageComparisonWindow("Zwei Änderungen",MessageComparison.Compare(
-                            [first,anchor,second],[first with { Body="Neu A" },anchor,second with { Body="Neu B" }])))
+                        using (var diff = new MessageComparisonWindow(Report(MessageComparison.Compare(
+                            [first,anchor,second],[first with { Body="Neu A" },anchor,second with { Body="Neu B" }]))))
                         {
                             diff.Show(main);
                             var sections = (ComboBox)diff.Controls.Find("Abschnitte",true).Single();
-                            if (sections.Items.Count!=2) return;
+                            var save = diff.Controls.Find("BerichtSpeichern",true).Single();
+                            if (sections.Items.Count!=2 || !save.Visible || !save.Enabled) return;
                             sections.SelectedIndex=1;
                             if (diff.Controls.Find("VorherText",true).Single().Text!=second.Body ||
                                 diff.Controls.Find("JetztText",true).Single().Text!="Neu B") return;
